@@ -32,6 +32,8 @@ See [ADR 0003](adr/0003-saved-loops.md). `LoopLibrary` owns a SwiftData `ModelCo
 
 Opening a saved loop clears whatever plays, reads the file, plays it, recomputes the features, and runs the theory twice: once letting soundscape choose the reading (so the tempo menu has its readings) and once with the saved reading, both with the saved corrections. Nothing of the analysis is stored. Every loop started or cleared moves a counter on, and features or a reading that finish after their loop was replaced are dropped, so they never show on the new loop or reach its saved record. Deleting a row removes its file and its record; a loop that is playing goes on, unsaved.
 
+**Names.** A row's leading swipe or long press renames it, in an alert. `LoopName` (in `LoopCore`) cleans what was typed (white space collapsed, at most 60 characters; nothing left clears the name) and builds the list's heading (the name, else the key) and the share name (the name, else key, tempo and date, with "/" and ":" made "-"). The name is an optional `SavedLoop.name`, so stores written before it open through SwiftData's automatic lightweight migration. A named row keeps its key ahead of the chords. Renaming changes the share name, so the next share lays its files out again under it.
+
 **Sharing** ([ADR 0004](adr/0004-sharing-a-loop.md)). The bundle's entry point adds `truth` to every analysis: the analysis, corrections applied, in the shape of soundscape's `GroundTruth` (built as soundscape builds GuitarSet's: Harte labels, numerals from `romanNumeral`, no-chord spans left out), with the loop's end added as its closing beat and bar line so soundscape's evaluation can cut the whole loop at its own length. `LoopLabels` decodes it, and `SavedLoop` keeps the latest copy with the rest of its summary. The share buttons are `ShareLink`s over two file URLs that `LoopLibrary.shareFiles` lays out in `tmp/Share/<id>/`: the WAV hard-linked under the loop's share name ("C major 120 BPM 2026-12-04.wav", made again only when the name changes) and the labels written beside it with that name as their `id`. The app sends nothing itself.
 
 `LoopLibrary` remembers the files it laid out for each loop with the name and labels they came from, so the share buttons, which ask on every render, do no file work until one of those changes. Deleting a loop removes its shared copy too: the hard link would otherwise keep the audio on disk.
@@ -75,6 +77,5 @@ Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G
 
 - Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
 - Interruptions, headphones and Bluetooth routes are handled in code but only the background path is tested (in the simulator); calls and route changes need a phone.
-- Saved loops cannot be renamed yet.
 - One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
 - Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.

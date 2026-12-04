@@ -25,6 +25,8 @@ final class SavedLoop {
     var chordNames: [String]
     /// JSON of the latest `LoopLabels`, shared beside the audio (ADR 0004).
     var labels: Data?
+    /// The player's name for it; nil goes by the key (`LoopName`).
+    var name: String?
 
     init(id: UUID = UUID(), created: Date = .now, fileName: String, duration: Double) {
         self.id = id
@@ -54,12 +56,12 @@ final class SavedLoop {
         }
     }
 
-    /// "C major 120 BPM 2026-12-04": what a shared copy is called.
+    /// The list's heading: the player's name, else the key.
+    var title: String { LoopName.title(name: name, keyName: keyName) }
+
+    /// What a shared copy is called: the player's name, else "C major 120 BPM 2026-12-04".
     var shareName: String {
-        let tempo = tempo.map { "\(Int($0.rounded())) BPM" }
-        let date = created.formatted(.iso8601.year().month().day())
-        return [keyName, tempo, date].compactMap(\.self).joined(separator: " ")
-            .replacingOccurrences(of: "/", with: "-")
+        LoopName.shareName(name: name, keyName: keyName, tempo: tempo, created: created)
     }
 
     /// The corrections as saved; none when the record holds none or they no longer decode.

@@ -1,12 +1,16 @@
 import SwiftData
 import SwiftUI
 
-/// The saved loops, newest first. A tap plays one; a swipe deletes it with its audio; the share
-/// button sends its WAV and labels through the system's share sheet.
+/// The saved loops, newest first. A tap plays one; a swipe to the left deletes it with its audio;
+/// a swipe to the right, or a long press, renames it; the share button sends its WAV and labels
+/// through the system's share sheet.
 struct LoopsList: View {
     let model: RecorderModel
     @Query(sort: \SavedLoop.created, order: .reverse) private var loops: [SavedLoop]
     @Environment(\.dismiss) private var dismiss
+    /// The loop being renamed, and the name as typed so far.
+    @State private var renaming: SavedLoop?
+    @State private var draft = ""
 
     var body: some View {
         NavigationStack {
@@ -38,6 +42,10 @@ struct LoopsList: View {
                                     .accessibilityIdentifier("share-loop-\(index)")
                                 }
                             }
+                            .swipeActions(edge: .leading) {
+                                renameButton(loop, index: index).tint(.accentColor)
+                            }
+                            .contextMenu { renameButton(loop, index: index) }
                         }
                         .onDelete { offsets in
                             for index in offsets { model.delete(loops[index]) }
@@ -55,17 +63,39 @@ struct LoopsList: View {
             }
         }
         .accessibilityIdentifier("loops-list")
+        .alert("Rename loop", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $draft, prompt: Text(renaming?.keyName ?? "Name"))
+            Button("Cancel", role: .cancel) { renaming = nil }
+            Button("Rename") {
+                if let renaming { model.rename(renaming, to: draft) }
+                renaming = nil
+            }
+        } message: {
+            Text("Leave it empty to name the loop by its key.")
+        }
+    }
+
+    private func renameButton(_ loop: SavedLoop, index: Int) -> some View {
+        Button {
+            draft = loop.name ?? ""
+            renaming = loop
+        } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+        .accessibilityIdentifier("rename-loop-\(index)")
     }
 
     private func row(_ loop: SavedLoop) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
-                Text(loop.keyName ?? "—").font(.headline)
+                Text(loop.title).font(.headline)
+                    .accessibilityIdentifier("loop-title")
                 Spacer()
                 Text(loop.tempo.map { "\(Int($0.rounded())) BPM" } ?? "—")
                     .font(.subheadline.monospacedDigit())
             }
-            Text(loop.chordNames.joined(separator: "  "))
+            // A named loop keeps its key in view, ahead of the chords.
+            Text(([loop.name == nil ? nil : loop.keyName].compactMap(\.self) + [loop.chordNames.joined(separator: "  ")]).joined(separator: " · "))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)

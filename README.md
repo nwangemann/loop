@@ -30,7 +30,7 @@ When the app hears a chord wrong, tap it and set the right one: a root and a cho
 
 ## Saved loops
 
-While a loop plays, "Save" keeps it: the audio, the tempo reading and your corrections. "Loops" lists what you saved, newest first, with key, tempo and chords; tap one to play it and read it again as you left it, swipe to delete it. Later corrections to a saved loop are kept too. Loops stay on the phone ([ADR 0003](docs/adr/0003-saved-loops.md)).
+While a loop plays, "Save" keeps it: the audio, the tempo reading and your corrections. "Loops" lists what you saved, newest first, with key, tempo and chords; tap one to play it and read it again as you left it, swipe left to delete it, swipe right or long-press to rename it (an empty name goes back to the key). Later corrections to a saved loop are kept too. Loops stay on the phone ([ADR 0003](docs/adr/0003-saved-loops.md)).
 
 The share button (on the playing loop once saved, and on each row of the list) opens the system's share sheet with two files named after the loop, such as "C major 120 BPM 2026-12-04": the loop as a WAV, and its labels as JSON in soundscape's ground-truth format (key, tempo, bars, chords with numerals, with your corrections). A loop you have checked is then a labelled recording that soundscape's loop evaluation can score; list the pair in a set's `index.json`.
 

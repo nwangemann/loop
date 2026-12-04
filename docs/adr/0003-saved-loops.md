@@ -24,4 +24,5 @@ Corrections (a key or chords the player set) are only worth making if they last.
 - No migration of stored analyses is ever needed; the list's summary can be a version behind until the loop is opened, which rewrites it.
 - Deleting a record must delete its file; `LoopLibrary.delete` does both.
 - The WAV files are ready for export (sharing a loop is a separate decision).
+- Fields added to `SavedLoop` later must be optional or have a default, so existing stores migrate on their own (the player's name for a loop, `name`, was added this way and checked against a store written before it).
 - UI tests launch with `-inMemoryStore 1`: an empty in-memory store and a scratch folder, so they never see or leave saved loops.

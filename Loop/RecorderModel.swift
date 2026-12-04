@@ -292,6 +292,19 @@ final class RecorderModel {
         analyse(audio, reading: saved.beats.map { ($0, saved.beatsPerBar) })
     }
 
+    /// Give a saved loop the player's name, or with nothing typed put it back to its default.
+    func rename(_ saved: SavedLoop, to text: String) {
+        guard let library else { return }
+        let name = LoopName.cleaned(text)
+        guard name != saved.name else { return }
+        saved.name = name
+        do {
+            try library.commit()
+        } catch {
+            notice = "The new name could not be saved."
+        }
+    }
+
     /// Remove a saved loop and its audio. A loop that is playing goes on playing, unsaved.
     func delete(_ saved: SavedLoop) {
         if savedLoop == saved { savedLoop = nil }

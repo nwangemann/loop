@@ -112,6 +112,47 @@ final class LoopFlowUITests: XCTestCase {
         expect(app.buttons["save-loop"], toRead: "Saved")
     }
 
+    /// A saved loop takes a name from a swipe in the list, and an empty name gives it back its key.
+    func testRenamingASavedLoop() throws {
+        recordDemoLoop()
+        let save = app.buttons["save-loop"]
+        save.tap()
+        expect(save, toRead: "Saved")
+        app.buttons["loops-button"].tap()
+        let row = element("loop-row-0")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        let keyName = element("loop-title").label
+
+        rename(row, index: 0, to: "  Verse riff ")
+        XCTAssertTrue(element("loop-title").waitForExistence(timeout: 5))
+        expect(element("loop-title"), toRead: "Verse riff")
+        XCTAssertTrue(row.label.contains(keyName), "a named row keeps its key: \(row.label)")
+
+        rename(row, index: 0, to: "")
+        expect(element("loop-title"), toRead: keyName)
+    }
+
+    /// Swipe a row of Loops to the right, tap Rename, replace the name and confirm.
+    private func rename(_ row: XCUIElement, index: Int, to name: String) {
+        row.swipeRight()
+        let rename = app.buttons["rename-loop-\(index)"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 3))
+        rename.tap()
+        // A SwiftUI alert does not pass identifiers to its field and buttons: find them in it.
+        let alert = app.alerts["Rename loop"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        let field = alert.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        field.tap()
+        // Clear whatever is there, then type the new name.
+        if let current = field.value as? String, !current.isEmpty, current != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        if !name.isEmpty { field.typeText(name) }
+        alert.buttons["Rename"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 3))
+    }
+
     /// A saved loop can be shared, playing or from the list: the share button opens the system's
     /// share sheet, and nothing is sent until the player picks where.
     func testSharingASavedLoop() throws {
