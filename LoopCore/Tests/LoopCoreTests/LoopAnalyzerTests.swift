@@ -30,6 +30,18 @@ import Testing
         #expect(analysis.numeral(at: chords[2].start) == "vi")
     }
 
+    /// Four bars cannot settle the key, and C major only just beats its relative minor: the key is
+    /// shown as a guess, with the rival named.
+    @Test func offersTheKeyAsAGuessWithItsRival() async throws {
+        let analysis = try await LoopAnalyzer().analyze(Signal.loopFeatures(fixtureLoop))
+        let key = try #require(analysis.keys?.first)
+        #expect(key.lowConfidence == true)
+        #expect(key.rival?.name == "A minor")
+        #expect(key.rival?.note?.contains("relative minor") == true)
+        #expect(analysis.keyIsAGuess)
+        #expect(analysis.keyCaveat == "A guess: short loops rarely settle the key")
+    }
+
     @Test func takesTheBeatCountFromThePlayer() async throws {
         let analyzer = try LoopAnalyzer()
         let analysis = try await analyzer.analyze(Signal.loopFeatures(fixtureLoop), beats: 8)

@@ -18,7 +18,7 @@ Measured in soundscape on 900 loops cut from solo-guitar recordings and degraded
 
 - Chords: about three quarters of the time right (major or minor).
 - Tempo: right at the first reading 85% of the time, and one of the first two 96%; "Half time" and "Double time" switch between them.
-- Key: unreliable on short loops. Under 8 bars a loop often does not say which key it is in; at 8 bars the key or a close relative is found 91% of the time.
+- Key: unreliable on short loops. Under 8 bars a loop often does not say which key it is in; at 8 bars the key or a close relative is found 91% of the time. So the app marks the key as a guess on loops under 8 bars, or when another key fits almost as well, and a tap on it names that other key.
 
 Not yet measured: recordings from a real phone in a real room, and instruments other than guitar.
 

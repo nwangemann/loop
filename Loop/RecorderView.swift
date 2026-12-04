@@ -122,6 +122,8 @@ private struct LoopButton: View {
 /// Key, tempo and chords of the loop, with the chord sounding now picked out.
 private struct AnalysisPanel: View {
     let model: RecorderModel
+    /// Whether the key's rival is shown under the summary.
+    @State private var showsRival = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -149,20 +151,49 @@ private struct AnalysisPanel: View {
     }
 
     private func summary(_ analysis: LoopAnalysis) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Key").font(.caption).foregroundStyle(.secondary)
-                Text(analysis.keys?.first?.name ?? "—")
-                    .font(.title3.weight(.semibold))
-                    .accessibilityIdentifier("key")
+        let key = analysis.keys?.first
+        let rival = key?.rival.flatMap { $0.note ?? $0.name }
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Key").font(.caption).foregroundStyle(.secondary)
+                    keyName(key?.name ?? "—", isAGuess: analysis.keyIsAGuess, hasRival: rival != nil)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Tempo").font(.caption).foregroundStyle(.secondary)
+                    Text(analysis.tempo.map { "\(Int($0.rounded())) BPM" } ?? "—")
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .accessibilityIdentifier("tempo")
+                }
             }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 2) {
-                Text("Tempo").font(.caption).foregroundStyle(.secondary)
-                Text(analysis.tempo.map { "\(Int($0.rounded())) BPM" } ?? "—")
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .accessibilityIdentifier("tempo")
+            if let caveat = analysis.keyCaveat {
+                Text(caveat)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("key-note")
             }
+            if showsRival, let rival {
+                Text("Could also be \(rival)")
+                    .font(.footnote)
+                    .accessibilityIdentifier("key-rival")
+            }
+        }
+        .onChange(of: analysis) { showsRival = false }
+    }
+
+    /// The key's name. When another key fits too, a tap shows it.
+    @ViewBuilder private func keyName(_ name: String, isAGuess: Bool, hasRival: Bool) -> some View {
+        let text = Text(name)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(isAGuess ? Color.secondary : Color.primary)
+        if hasRival {
+            Button { showsRival.toggle() } label: { text }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("key")
+                .accessibilityHint(showsRival ? "Hides the other key that fits" : "Shows another key that fits")
+        } else {
+            text.accessibilityIdentifier("key")
         }
     }
 

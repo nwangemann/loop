@@ -14,6 +14,24 @@ var LoopCore = (function(exports) {
 	function pitchClass(midi) {
 		return (Math.round(midi) % 12 + 12) % 12;
 	}
+	const LETTER_PITCH_CLASS = {
+		C: 0,
+		D: 2,
+		E: 4,
+		F: 5,
+		G: 7,
+		A: 9,
+		B: 11
+	};
+	/** Pitch class of a note name such as "C", "F#", "Bb" or "E♭♭"; any number of sharps or flats. */
+	function parsePitchClass(name) {
+		const match = /^([A-Ga-g])([#♯b♭]*)$/.exec(name.trim());
+		const letter = match?.[1];
+		if (match === null || letter === void 0) throw new RangeError(`Not a note name: "${name}"`);
+		let pc = LETTER_PITCH_CLASS[letter.toUpperCase()] ?? 0;
+		for (const sign of match[2] ?? "") pc += sign === "#" || sign === "♯" ? 1 : -1;
+		return pitchClass(pc);
+	}
 	// src/core/chords.ts
 	/** Segment length when no beats were found. */
 	const FALLBACK_SEGMENT = .5;
@@ -221,7 +239,7 @@ var LoopCore = (function(exports) {
 			default: return;
 		}
 	}
-	const NUMERALS = [
+	const NUMERALS$1 = [
 		"I",
 		"II",
 		"III",
@@ -305,7 +323,7 @@ var LoopCore = (function(exports) {
 	};
 	function spell(root, triad, key) {
 		const [accidental, degree] = SPELLING[key.tonality][pitchClass(root - key.tonic)] ?? ["", 0];
-		const name = NUMERALS[degree] ?? "I";
+		const name = NUMERALS$1[degree] ?? "I";
 		return accidental + (triad === "maj" ? name : name.toLowerCase());
 	}
 	/**
@@ -791,6 +809,457 @@ var LoopCore = (function(exports) {
 			offset: 0
 		};
 	}
+	// src/core/mode.ts
+	/** The seven diatonic modes; "major" is Ionian and "minor" is natural minor (Aeolian). */
+	const MODES = [
+		"major",
+		"dorian",
+		"phrygian",
+		"lydian",
+		"mixolydian",
+		"minor",
+		"locrian"
+	];
+	const MAJOR_SCALE = [
+		0,
+		2,
+		4,
+		5,
+		7,
+		9,
+		11
+	];
+	const MODE_ALIASES = {
+		ionian: "major",
+		aeolian: "minor"
+	};
+	/** Semitone offsets of a mode's seven degrees from its tonic, e.g. dorian → 0 2 3 5 7 9 10. */
+	function modeScale(mode) {
+		const rotation = MODES.indexOf(mode);
+		const start = MAJOR_SCALE[rotation] ?? 0;
+		return MAJOR_SCALE.map((_, i) => ((MAJOR_SCALE[(i + rotation) % 7] ?? 0) - start + 12) % 12);
+	}
+	/** Parse "G major", "D dorian", "Bb minor" or "A aeolian" (case-insensitive mode). */
+	function parseKey(text) {
+		const [tonicName, modeName, ...rest] = text.trim().split(/\s+/);
+		if (tonicName === void 0 || modeName === void 0 || rest.length > 0) throw new RangeError(`Not a key: "${text}"`);
+		const lower = modeName.toLowerCase();
+		const mode = MODE_ALIASES[lower] ?? MODES.find((m) => m === lower);
+		if (mode === void 0) throw new RangeError(`Unknown mode "${modeName}" in "${text}"`);
+		return {
+			tonic: parsePitchClass(tonicName),
+			mode
+		};
+	}
+	// src/core/roman.ts
+	const NUMERALS = [
+		"i",
+		"ii",
+		"iii",
+		"iv",
+		"v",
+		"vi",
+		"vii"
+	];
+	const PATTERN = /^([b#♭♯]?)(VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)(°|o|ø|\+)?(maj7|7|sus4|sus2)?$/;
+	/**
+	* Resolve a Roman numeral to a chord in a key.
+	*
+	* - The degree is counted in the key's own scale: in A minor "VI" is F, in G mixolydian "VII" is F.
+	*   A leading "b" or "#" moves the root a semitone ("bVII" in E major is D).
+	* - Case sets the triad (upper major, lower minor); suffixes "°"/"o" (diminished), "ø" (half-diminished),
+	*   "+" (augmented), "7", "maj7", "sus4" and "sus2" change it. "V7" is a dominant seventh, "ii7" a minor seventh.
+	* - In minor, a diminished chord on vii ("vii°", "vii°7", "viiø7") uses the raised leading tone, as textbooks write it.
+	* - "X/Y" is a secondary chord: X is read in the major key of Y's root ("V7/V" in C is D7).
+	*/
+	function parseRoman(numeral, key) {
+		const slash = numeral.indexOf("/");
+		if (slash >= 0) {
+			const target = parseRoman(numeral.slice(slash + 1), key);
+			return parseRoman(numeral.slice(0, slash), {
+				tonic: target.root,
+				mode: "major"
+			});
+		}
+		const match = PATTERN.exec(numeral.trim());
+		const [, accidental = "", degreeText = "", modifier = "", extension = ""] = match ?? [];
+		if (match === null) throw new RangeError(`Not a Roman numeral: "${numeral}"`);
+		const upper = degreeText === degreeText.toUpperCase();
+		const degree = NUMERALS.indexOf(degreeText.toLowerCase());
+		const quality = qualityOf(upper, modifier, extension, numeral);
+		let root = key.tonic + (modeScale(key.mode)[degree] ?? 0);
+		if (accidental === "b" || accidental === "♭") root -= 1;
+		if (accidental === "#" || accidental === "♯") root += 1;
+		const diminished = quality === "dim" || quality === "dim7" || quality === "hdim7";
+		if (key.mode === "minor" && degree === 6 && diminished && accidental === "") root += 1;
+		return {
+			root: pitchClass(root),
+			quality
+		};
+	}
+	function qualityOf(upper, modifier, extension, numeral) {
+		const fail = () => {
+			throw new RangeError(`Unsupported chord in Roman numeral "${numeral}"`);
+		};
+		if (modifier === "°" || modifier === "o") {
+			if (upper) return fail();
+			if (extension === "") return "dim";
+			return extension === "7" ? "dim7" : fail();
+		}
+		if (modifier === "ø") {
+			if (upper || extension !== "" && extension !== "7") return fail();
+			return "hdim7";
+		}
+		if (modifier === "+") return upper && extension === "" ? "aug" : fail();
+		switch (extension) {
+			case "": return upper ? "maj" : "min";
+			case "7": return upper ? "7" : "min7";
+			case "maj7": return upper ? "maj7" : fail();
+			case "sus4": return upper ? "sus4" : fail();
+			case "sus2": return upper ? "sus2" : fail();
+			default: return fail();
+		}
+	}
+	const C = "C major";
+	const CADENCES = {
+		authentic: {
+			id: "cadence-authentic",
+			title: "Why V to I sounds like a full stop",
+			paragraphs: [
+				"The dominant chord, V, holds the leading tone: the note a half step under home (B in C major). That note wants to rise to home, so V leans hard towards I.",
+				"Add the seventh and V7 leans harder. Its seventh (F over G) wants to fall a half step to E, and B and F together make a tense interval that eases as both notes move.",
+				"With the bass falling a fifth from G to C as well, every voice arrives at once. That is why the end of so many songs, hymns and symphonies is V7 to I."
+			],
+			example: {
+				key: C,
+				numerals: "I IV V7 I",
+				caption: "Listen for the G7 straining towards the last C, and the rest when it arrives."
+			}
+		},
+		plagal: {
+			id: "cadence-plagal",
+			title: "IV to I: the \"Amen\" close",
+			paragraphs: [
+				"A plagal cadence closes from IV, the chord a fifth below home, instead of from V. It is the \"Amen\" sung at the end of hymns.",
+				"IV has no leading tone, so nothing strains upwards into home. The common note C is held, and the others step gently down: F to E, A to G.",
+				"It sounds like a softer, warmer ending, often added after a phrase has already closed. Rock and gospel lean on it for exactly that glow."
+			],
+			example: {
+				key: C,
+				numerals: "I V I IV I",
+				caption: "The first close comes from G; the second, from F, settles rather than arrives."
+			}
+		},
+		deceptive: {
+			id: "cadence-deceptive",
+			title: "V to vi: the expected ending that swerves",
+			paragraphs: [
+				"After V7 the ear is sure that I comes next. A deceptive cadence goes to vi instead: A minor where C was expected.",
+				"Am shares two notes with C (C and E), so the move still sounds smooth and close. But its bass is A, not C, so it does not feel like home.",
+				"The surprise keeps the phrase going. Songwriters use it to stretch a section or to set up the real ending a little later."
+			],
+			example: {
+				key: C,
+				numerals: "I IV V7 vi",
+				caption: "Listen for the G7 promising C, and the Am that answers instead."
+			}
+		},
+		half: {
+			id: "cadence-half",
+			title: "Stopping on V: a comma, not a full stop",
+			paragraphs: ["A half cadence pauses on V instead of resolving it. The phrase ends with the leading tone still hanging in the air.", "It works like a comma, or a question waiting for its answer. Very often the next phrase starts the same way and finishes on I."],
+			example: {
+				key: C,
+				numerals: "I vi IV V",
+				caption: "The phrase stops on G and leaves you waiting for C."
+			}
+		}
+	};
+	const CHORD_CARDS = {
+		borrowed: {
+			id: "borrowed",
+			title: "Borrowing a chord from the parallel key",
+			paragraphs: [
+				"C major and C minor share a home note, and music borrows freely between them. A borrowed chord is one taken from the other key for a moment.",
+				"The minor iv (F minor in C major) is the most common. Its Ab falls a half step to G, which sounds wistful, even when the song is bright.",
+				"Nothing modulates: the home key stays C major. The borrowed chord is a passing change of colour."
+			],
+			example: {
+				key: C,
+				numerals: "I IV iv I",
+				caption: "F turns into F minor: listen for the A dropping to Ab, then to G in the last C."
+			}
+		},
+		secondary: {
+			id: "secondary",
+			title: "Secondary dominants: a V for another chord",
+			paragraphs: [
+				"Any major or minor chord in the key can have its own dominant, a fifth above it. V7/V, read \"five of five\", is the dominant of G in C major: D7.",
+				"D7 holds F#, a note from outside C major. It is the leading tone of G, so for a moment G feels like the home it must go to.",
+				"The pull adds momentum on the way to V. Once G arrives, the music carries on in C as before."
+			],
+			example: {
+				key: C,
+				numerals: "I V7/V V7 I",
+				caption: "Listen for the F# in D7 lifting into G, then G7 back home to C."
+			}
+		},
+		chromatic: {
+			id: "chromatic",
+			title: "A chromatic chord: colour from outside the key",
+			paragraphs: [
+				"A chromatic chord takes notes from neither the key nor its parallel minor. Here Db major, a half step above home, stands in for the usual ii or IV.",
+				"Its notes slide into the dominant by small steps: Ab down to G, Db down to B, while F stays as the seventh of G7. The approach to V sounds darker and more dramatic.",
+				"Chromatic chords are rarer, so the ear hears them as a deliberate splash of colour. The key itself does not change."
+			],
+			example: {
+				key: C,
+				numerals: "I bII V7 I",
+				caption: "The Db chord is the stranger: listen for it sliding down into G7."
+			}
+		},
+		mode: {
+			id: "mode",
+			title: "Modes: the scale itself is different",
+			paragraphs: [
+				"A mode is a scale with the same home note but one or two notes moved. C mixolydian is C major with Bb in place of B.",
+				"In that scale Bb major is a chord of the key, not a borrowed one. Bb to F to C is the sound of countless rock songs.",
+				"With no B, there is no leading tone pulling upwards. Home is reached from Bb, a step below, or from F, and the arrival sounds open and relaxed."
+			],
+			example: {
+				key: C,
+				numerals: "I bVII IV I",
+				caption: "C, Bb, F, C: no chord with a B, so home arrives without a pull."
+			}
+		}
+	};
+	const MODULATIONS = {
+		dominant: {
+			id: "modulation-dominant",
+			title: "Moving to the dominant key",
+			paragraphs: [
+				"The dominant key starts a fifth above home: G major from C major. Its scale differs by a single note, F# in place of F.",
+				"Because so much is shared, the move sounds smooth. The new sharp makes it sound brighter, like stepping into the light.",
+				"Classical pieces in major keys usually go there for their second theme. A secondary dominant (D7) is the usual way in."
+			],
+			example: {
+				key: C,
+				numerals: "I V7/V V",
+				after: {
+					key: "G major",
+					numerals: "I IV V7 I"
+				},
+				caption: "D7 points to G, and G then stays home, with its own D7 leading back to it."
+			}
+		},
+		subdominant: {
+			id: "modulation-subdominant",
+			title: "Moving to the subdominant key",
+			paragraphs: ["The subdominant key starts a fifth below home: F major from C major. Its scale differs by one note, Bb in place of B.", "Adding a flat makes it sound warmer and more relaxed than the move up a fifth. Pieces often go there near the end, to wind down."],
+			example: {
+				key: C,
+				numerals: "I V7/IV IV",
+				after: {
+					key: "F major",
+					numerals: "I IV V7 I"
+				},
+				caption: "C7 turns C into the dominant of F; F then becomes the new home."
+			}
+		},
+		relative: {
+			id: "modulation-relative",
+			title: "Moving to the relative key",
+			paragraphs: [
+				"Every major key shares all its notes with a minor key: C major with A minor. They are relative keys.",
+				"Moving between them changes no notes, only which one feels like home. The colour turns darker or lighter while the material stays the same.",
+				"The raised leading tone of the minor key (G# in A minor) is the clue that the home has moved."
+			],
+			example: {
+				key: C,
+				numerals: "I V7/vi vi",
+				after: {
+					key: "A minor",
+					numerals: "i iv V7 i"
+				},
+				caption: "E7 brings in G# and makes A minor the new home."
+			}
+		},
+		parallel: {
+			id: "modulation-parallel",
+			title: "Moving to the parallel key",
+			paragraphs: ["Parallel keys share their home note but not their scale: C major and C minor. Three notes change, E, A and B becoming Eb, Ab and Bb.", "The home stays put, so the change is one of mood rather than place. Major to minor sounds like a cloud passing over; minor to major like the sun coming out."],
+			example: {
+				key: C,
+				numerals: "I IV V7 I",
+				after: {
+					key: "C minor",
+					numerals: "i iv V7 i"
+				},
+				caption: "The same steps twice, first in C major, then in C minor."
+			}
+		},
+		distant: {
+			id: "modulation-distant",
+			title: "Moving to a distant key",
+			paragraphs: ["A distant key shares few notes with the one before it: E major and C major share only three. The ear cannot slide from one to the other.", "So the change sounds like a cut to a new scene. Film music and later Romantic composers use such jumps for surprise or a sudden change of mood."],
+			example: {
+				key: C,
+				numerals: "I IV V7 I",
+				after: {
+					key: "E major",
+					numerals: "I IV V7 I"
+				},
+				caption: "The same phrase in C, then in E: listen for the jolt where the key changes."
+			}
+		}
+	};
+	/** For each step: how the text names it, and the key the example moves to from C major. */
+	const STEPS = {
+		"half step up": {
+			words: "up a half step",
+			key: "Db major"
+		},
+		"whole step up": {
+			words: "up a whole step",
+			key: "D major"
+		},
+		"half step down": {
+			words: "down a half step",
+			key: "B major"
+		},
+		"whole step down": {
+			words: "down a whole step",
+			key: "Bb major"
+		}
+	};
+	/** The step card, naming the step the music takes ("up a whole step"). */
+	function stepCard(relation) {
+		const step = STEPS[relation];
+		if (!step) return void 0;
+		const up = relation.endsWith("up");
+		return {
+			id: "modulation-step",
+			title: `Moving the key ${step.words}`,
+			paragraphs: [`Here the whole song moves ${step.words}: every chord, every note of the melody, at once. Few notes are shared, so it is heard as a shift, not a journey.`, up ? "Going up lifts the energy, which is why pop songs so often do it for the last chorus. It is sometimes called the truck driver's gear change." : "Going down lowers the energy and sounds like a release, or a step back before the song builds again."],
+			example: {
+				key: C,
+				numerals: "I IV V7 I",
+				after: {
+					key: step.key,
+					numerals: "I IV V7 I"
+				},
+				caption: `The same phrase twice, the second time ${step.words}.`
+			}
+		};
+	}
+	/**
+	* The card behind an explanation: by its kind, then its cadence type or, for a key change, how
+	* the keys relate. The home key itself has none.
+	*/
+	function cardFor(explanation) {
+		switch (explanation.kind) {
+			case "key": return;
+			case "cadence": return explanation.cadence && CADENCES[explanation.cadence];
+			case "modulation": {
+				const relation = explanation.relation;
+				if (!relation) return void 0;
+				return stepCard(relation) ?? MODULATIONS[relation];
+			}
+			default: return CHORD_CARDS[explanation.kind];
+		}
+	}
+	/** The chords of an example in playing order, each with its key and length in beats. */
+	function exampleChords(example) {
+		return [example, ...example.after ? [example.after] : []].flatMap((part) => {
+			const key = parseKey(part.key);
+			return part.numerals.trim().split(/\s+/).map((token) => {
+				const [numeral = "", beatsText] = token.split(":");
+				const beats = beatsText === void 0 ? 4 : Number(beatsText);
+				if (!(beats > 0)) throw new RangeError(`Bad length in "${token}"`);
+				return {
+					numeral,
+					key,
+					chord: parseRoman(numeral, key),
+					beats
+				};
+			});
+		});
+	}
+	/** Whether a 0–1 confidence is low; no confidence (the detector gave none) is not low. */
+	function isLowConfidence(confidence) {
+		return confidence !== void 0 && !Number.isNaN(confidence) && confidence < .25;
+	}
+	// src/core/chord.ts
+	/**
+	* Chord qualities as semitone intervals above the root. The names are Harte shorthands,
+	* the syntax MIREX chord evaluation uses, so labels such as "G:7" compare directly.
+	*/
+	const CHORD_INTERVALS = {
+		maj: [
+			0,
+			4,
+			7
+		],
+		min: [
+			0,
+			3,
+			7
+		],
+		dim: [
+			0,
+			3,
+			6
+		],
+		aug: [
+			0,
+			4,
+			8
+		],
+		sus2: [
+			0,
+			2,
+			7
+		],
+		sus4: [
+			0,
+			5,
+			7
+		],
+		"7": [
+			0,
+			4,
+			7,
+			10
+		],
+		maj7: [
+			0,
+			4,
+			7,
+			11
+		],
+		min7: [
+			0,
+			3,
+			7,
+			10
+		],
+		dim7: [
+			0,
+			3,
+			6,
+			9
+		],
+		hdim7: [
+			0,
+			3,
+			6,
+			10
+		]
+	};
+	/** Pitch classes of a chord, root first. */
+	function chordPitchClasses(chord) {
+		return CHORD_INTERVALS[chord.quality].map((interval) => pitchClass(chord.root + interval));
+	}
 	// src/core/spelling.ts
 	const SHARPS = [
 		"C",
@@ -857,10 +1326,467 @@ var LoopCore = (function(exports) {
 		if (!chord) return "N.C.";
 		return `${noteName(chord.root, flats)}${SUFFIX[chord.quality]}`;
 	}
-	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.13elCakoE0/entry.ts
+	const LETTERS = [
+		"C",
+		"D",
+		"E",
+		"F",
+		"G",
+		"A",
+		"B"
+	];
+	const NATURALS = [
+		0,
+		2,
+		4,
+		5,
+		7,
+		9,
+		11
+	];
 	/**
-	* Analyse a loop from features computed by the host, and add the names to show: chords and the
-	* key spelled with flats or sharps as the key asks.
+	* Spell pitch class `pc` as the note `steps` letters above `from` (a note name such as "Eb"), so
+	* the letter follows the scale: three letters above C, pitch class 8 is "Ab", not "G#".
+	*/
+	function spellAbove(from, steps, pc) {
+		const letter = (Math.max(LETTERS.indexOf(from[0]), 0) + steps) % 7;
+		let offset = pitchClass(pc - (NATURALS[letter] ?? 0));
+		if (offset > 6) offset -= 12;
+		return (LETTERS[letter] ?? "C") + (offset > 0 ? "#".repeat(offset) : "b".repeat(-offset));
+	}
+	/** The note on scale degree `degree` (0 = tonic) of a key, at pitch class `pc`: "Ab" for ♭6 in C. */
+	function degreeName(key, degree, pc) {
+		return spellAbove(noteName(key.tonic, usesFlats(key)), degree, pc);
+	}
+	/**
+	* Whether a chord's root is written with flats: as its numeral's accidental says (♭VI in C is Ab,
+	* ♯IV is F#), or else as its key is written.
+	*/
+	function numeralFlats(numeral, key) {
+		if (numeral?.startsWith("b")) return true;
+		if (numeral?.startsWith("#")) return false;
+		return usesFlats(key);
+	}
+	// src/core/explain.ts
+	const SAME_TIME = 1e-6;
+	const KIND_ORDER = [
+		"key",
+		"modulation",
+		"mode",
+		"borrowed",
+		"secondary",
+		"chromatic",
+		"cadence"
+	];
+	const MAJOR = [
+		0,
+		2,
+		4,
+		5,
+		7,
+		9,
+		11
+	];
+	const NATURAL_MINOR = [
+		0,
+		2,
+		3,
+		5,
+		7,
+		8,
+		10
+	];
+	/** Degree (0 = I) and offset above the tonic of the note that sets each mode apart. */
+	const MODE_NOTE = {
+		major: void 0,
+		minor: void 0,
+		dorian: [5, 9],
+		phrygian: [1, 1],
+		lydian: [3, 6],
+		mixolydian: [6, 10],
+		locrian: [4, 6]
+	};
+	const MODE_WORDS = {
+		major: "",
+		minor: "",
+		dorian: "a minor scale with a raised sixth ({n}), which brightens it",
+		phrygian: "a minor scale with a lowered second ({n}), dark and tense",
+		lydian: "a major scale with a raised fourth ({n}), bright and floating",
+		mixolydian: "a major scale with a lowered seventh ({n}), relaxed and bluesy",
+		locrian: "a scale with a lowered second and fifth ({n}); its home chord is diminished"
+	};
+	const TENTATIVE_WORDS = {
+		key: "Tentative: the key is uncertain, and this reading is counted from it.",
+		chord: "Tentative: a chord here is uncertain, so check it by ear."
+	};
+	const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
+	const keyOf = (segment) => ({
+		tonic: segment.tonic,
+		tonality: tonalityOf(segment.mode)
+	});
+	/** "C major", "Bb minor", "D dorian": spelled as the key is written. */
+	function keyLabel(tonic, mode) {
+		return `${noteName(tonic, usesFlats({
+			tonic,
+			tonality: tonalityOf(mode)
+		}))} ${mode}`;
+	}
+	const keyId = (key) => `${key.tonic}:${key.tonality}`;
+	const tonalityLabel = (key) => keyLabel(key.tonic, key.tonality);
+	const other = (tonality) => tonality === "major" ? "minor" : "major";
+	const parallelLabel = (key) => keyLabel(key.tonic, other(key.tonality));
+	/** A numeral's chord as the explanation names it: Ab for ♭VI in C. */
+	const nameOf = (n) => chordName(n.chord, numeralFlats(n.numeral, n.key));
+	/** The triad a numeral was named from (sevenths reduce to it). */
+	function triadTones(chord) {
+		const minor = chord.quality === "min" || chord.quality === "min7";
+		return chordPitchClasses({
+			root: chord.root,
+			quality: minor ? "min" : "maj"
+		});
+	}
+	function scaleOf(key) {
+		const tones = (key.tonality === "major" ? MAJOR : NATURAL_MINOR).map((step) => pitchClass(key.tonic + step));
+		if (key.tonality === "minor") tones.push(pitchClass(key.tonic + 11));
+		return new Set(tones);
+	}
+	/** A chord's notes that are not in a key, spelled from the chord's root: "F#" for D major in C. */
+	function outsideNotes(n) {
+		const scale = scaleOf(n.key);
+		const root = noteName(n.chord.root, numeralFlats(n.numeral, n.key));
+		return triadTones(n.chord).map((pc, i) => ({
+			pc,
+			name: spellAbove(root, i * 2, pc)
+		})).filter(({ pc }) => !scale.has(pc)).map(({ name }) => name);
+	}
+	/** "A", "A and B", "A, B and C". */
+	function list(items) {
+		if (items.length < 2) return items.join("");
+		return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+	}
+	/** "0:05": where a modulation happens, in the text. */
+	function clock(seconds) {
+		const whole = Math.max(0, Math.floor(seconds));
+		return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+	}
+	/** The key's text: home, scale, and what the mode adds. */
+	function keyText(segment) {
+		const key = keyOf(segment);
+		const name = keyLabel(segment.tonic, segment.mode);
+		const tonic = degreeName(key, 0, key.tonic);
+		const fifth = degreeName(key, 4, key.tonic + 7);
+		const leading = degreeName(key, 6, key.tonic + 11);
+		const modeNote = MODE_NOTE[segment.mode];
+		if (modeNote) {
+			const [degree, offset] = modeNote;
+			const n = degreeName(key, degree, key.tonic + offset);
+			return {
+				title: `Key: ${name}`,
+				text: `${name} is home: ${fill(MODE_WORDS[segment.mode], { n })}. ${tonic} is where the music comes to rest, and chords that use ${n} give the mode its colour.`
+			};
+		}
+		if (key.tonality === "major") return {
+			title: `Key: ${name}`,
+			text: `${name} is home. Most chords come from the ${name} scale: ${tonic} (I) is where phrases come to rest, and ${fifth} (V) pulls back towards it.`
+		};
+		return {
+			title: `Key: ${name}`,
+			text: `${name} is home. Most chords come from the ${name} scale, and ${tonic}m (i) is where phrases come to rest. Minor keys often raise the seventh to ${leading}, which makes V major (${fifth}) for a stronger pull home.`
+		};
+	}
+	/**
+	* The key that fits almost as well, with how it relates: "G minor (the relative minor, with the
+	* same notes)". Undefined when the segment names no rival.
+	*/
+	function rivalKeyNote(segment) {
+		const { rival } = segment;
+		if (!rival) return void 0;
+		const from = keyOf(segment);
+		const to = {
+			tonic: rival.tonic,
+			tonality: tonalityOf(rival.mode)
+		};
+		const step = pitchClass(to.tonic - from.tonic);
+		let how;
+		if (step === 0 && to.tonality !== from.tonality) how = `the parallel ${to.tonality}, on the same home note`;
+		else if (step === 9 && to.tonality === "minor" && from.tonality === "major") how = "the relative minor, with the same notes";
+		else if (step === 3 && to.tonality === "major" && from.tonality === "minor") how = "the relative major, with the same notes";
+		else if (to.tonality === from.tonality && step === 7) how = "a fifth above";
+		else if (to.tonality === from.tonality && step === 5) how = "a fifth below";
+		const name = keyLabel(rival.tonic, rival.mode);
+		return how ? `${name} (${how})` : name;
+	}
+	function keyRelation(from, to) {
+		const step = pitchClass(to.tonic - from.tonic);
+		if (step === 0) return "parallel";
+		if (to.tonality === "minor" && from.tonality === "major" && step === 9) return "relative";
+		if (to.tonality === "major" && from.tonality === "minor" && step === 3) return "relative";
+		if (to.tonality !== from.tonality) return "distant";
+		return {
+			7: "dominant",
+			5: "subdominant",
+			1: "half step up",
+			2: "whole step up",
+			11: "half step down",
+			10: "whole step down"
+		}[step] ?? "distant";
+	}
+	/** How a new key relates to the one before it, in a sentence. */
+	function relation(from, to) {
+		const before = tonalityLabel(from);
+		switch (keyRelation(from, to)) {
+			case "parallel": return `the parallel ${to.tonality} of ${before}: same home note, other scale`;
+			case "relative": return `the relative ${to.tonality} of ${before}: the same notes, centred on a new home`;
+			case "dominant": return `the dominant key, a fifth above ${before}, a close and bright move`;
+			case "subdominant": return `the subdominant key, a fifth below ${before}, a close and relaxed move`;
+			case "half step up": return `a half step up from ${before}, a lift that raises the energy`;
+			case "whole step up": return `a whole step up from ${before}, a lift that raises the energy`;
+			case "half step down": return `a half step down from ${before}, a drop that lowers the energy`;
+			case "whole step down": return `a whole step down from ${before}, a drop that lowers the energy`;
+			case "distant": return `a more distant key from ${before}, a bigger change of colour`;
+		}
+	}
+	function modulationText(previous, segment) {
+		const name = keyLabel(segment.tonic, segment.mode);
+		return {
+			title: `Key change to ${name}`,
+			text: `At ${clock(segment.start)} the music moves to ${name}, ${relation(keyOf(previous), keyOf(segment))}. From here the numerals are counted in ${name}.`
+		};
+	}
+	/** A chord that belongs to a modal key's own scale (♭VII in mixolydian), or undefined. */
+	function modeText(n, segment) {
+		const modeNote = MODE_NOTE[segment.mode];
+		if (!modeNote) return void 0;
+		const scale = new Set(modeScale(segment.mode).map((step) => pitchClass(segment.tonic + step)));
+		if (!triadTones(n.chord).every((pc) => scale.has(pc))) return void 0;
+		const name = keyLabel(segment.tonic, segment.mode);
+		const [degree, offset] = modeNote;
+		const note = degreeName(n.key, degree, segment.tonic + offset);
+		return {
+			title: `${n.numeral} belongs to ${name}`,
+			text: `${n.numeral} (${nameOf(n)}) is part of ${name}'s own scale, not borrowed: it uses ${note}, the note that sets ${segment.mode} apart from plain ${n.key.tonality}. Chords like this are what make the mode sound the way it does.`
+		};
+	}
+	/** Colour sentences for common borrowed chords, by "interval:triad" in each tonality. */
+	function borrowedColour(n, last) {
+		const id = `${pitchClass(n.chord.root - n.key.tonic)}:${n.chord.quality === "min" || n.chord.quality === "min7" ? "min" : "maj"}`;
+		const deg = (degree, offset) => degreeName(n.key, degree, n.key.tonic + offset);
+		if (n.key.tonality === "major") switch (id) {
+			case "5:min": return `Its ${deg(5, 8)} sinks a half step to ${deg(4, 7)}: a wistful, bittersweet sound, often on the way back to I.`;
+			case "10:maj": return `It brings in the lowered seventh (${deg(6, 10)}); bVII–I reaches home without a leading tone, a sound common in rock.`;
+			case "8:maj": return `It brings in the lowered sixth (${deg(5, 8)}) for a darker, more dramatic turn; bVI–bVII–I is a classic rock and film ending.`;
+			case "3:maj": return `It brings in the minor third (${deg(2, 3)}), a bold, bluesy shade of the home key.`;
+			case "0:min": return "The home chord turned minor: a sudden shadow over home.";
+			case "7:min": return "A dominant without its leading tone, so it pulls home only gently.";
+			default: return "It darkens the sound for a moment.";
+		}
+		switch (id) {
+			case "0:maj": return last ? "Ending a minor piece on the major home chord is called a Picardy third: a bright, resolved last word." : "A major home chord in a minor key brightens it for a moment.";
+			case "5:maj": return `Its raised sixth (${deg(5, 9)}) brightens the minor key: the colour of the dorian mode.`;
+			case "2:min": return `The raised sixth (${deg(5, 9)}) makes ii minor instead of diminished, a softer approach to V.`;
+			default: return "It brightens the sound for a moment.";
+		}
+	}
+	function borrowedText(n, last) {
+		const parallel = parallelLabel(n.key);
+		return {
+			title: `${n.numeral} borrowed from ${parallel}`,
+			text: `${n.numeral} (${nameOf(n)}) borrows from the parallel ${other(n.key.tonality)}, ${parallel}: it belongs to that scale, not to ${tonalityLabel(n.key)}. ${borrowedColour(n, last)}`
+		};
+	}
+	function secondaryText(n, next) {
+		const target = n.numeral.slice(n.numeral.indexOf("/") + 1);
+		const targetRoot = next?.chord.root ?? pitchClass(n.chord.root + 5);
+		const targetName = next ? nameOf(next) : noteName(targetRoot, usesFlats(n.key));
+		const targetKey = {
+			tonic: targetRoot,
+			tonality: "major"
+		};
+		const leading = degreeName(targetKey, 6, targetRoot + 11);
+		const home = degreeName(targetKey, 0, targetRoot);
+		const extra = target === "V" ? " V/V is the most common secondary dominant: it pushes harder towards V." : "";
+		return {
+			title: `${n.numeral}: a dominant pointing at ${target}`,
+			text: `${n.numeral} (${nameOf(n)}): a dominant pointing at ${target} (${targetName}), which follows it. Its third, ${leading}, is not in ${tonalityLabel(n.key)} and leans up a half step to ${home}, so for a moment ${targetName} sounds like home.${extra}`
+		};
+	}
+	function chromaticText(n, next) {
+		const outside = outsideNotes(n);
+		if (n.numeral === "bII") {
+			const n2 = degreeName(n.key, 1, n.key.tonic + 1);
+			const home = degreeName(n.key, 0, n.key.tonic);
+			const after = next?.numeral === "I" || next?.numeral === "i" ? `Here it falls straight back to the home chord: ${n2} sinking a half step to ${home} is the dark sound of the phrygian mode.` : `It usually leads to V, where ${n2} falls to the leading tone, a darkened, dramatic approach to home.`;
+			return {
+				title: "bII: the Neapolitan chord",
+				text: `bII (${nameOf(n)}) is the Neapolitan chord: a major chord on the lowered second (${n2}). ${after}`
+			};
+		}
+		return {
+			title: `${n.numeral}: a chromatic chord`,
+			text: `${n.numeral} (${nameOf(n)}) is chromatic: it uses ${list(outside)}, outside ${tonalityLabel(n.key)}, and it is neither borrowed from ${parallelLabel(n.key)} nor a dominant of the chord after it. Chromatic chords add surprise and colour.`
+		};
+	}
+	const CADENCE_TITLES = {
+		authentic: "Authentic cadence",
+		plagal: "Plagal cadence",
+		deceptive: "Deceptive cadence",
+		half: "Half cadence"
+	};
+	function cadenceText(c, from, to) {
+		const motion = `${c.from} to ${c.to} (${nameOf(from)} to ${nameOf(to)})`;
+		const key = to.key;
+		let text;
+		switch (c.type) {
+			case "authentic":
+				text = `${motion}: the strongest way to end a phrase. The leading tone (${degreeName(key, 6, key.tonic + 11)}) rises to the home note (${degreeName(key, 0, key.tonic)}) and the bass falls a fifth, so the music sounds finished, like a full stop.`;
+				break;
+			case "plagal":
+				text = `${motion}: a gentle close with no leading tone, the "Amen" at the end of hymns. It confirms home rather than arriving there.${c.from === "iv" ? " The minor iv makes the arrival wistful." : ""}`;
+				break;
+			case "deceptive":
+				text = `${motion}: V promises the home chord, but the music steps to ${c.to} instead. The surprise avoids the full stop and keeps the phrase going.`;
+				break;
+			case "half": text = `${motion}: the phrase stops on V instead of home, like a comma or a question. It sounds open and leans toward the next phrase to resolve it.`;
+		}
+		return {
+			title: `${CADENCE_TITLES[c.type]}: ${c.from}–${c.to}`,
+			text
+		};
+	}
+	/**
+	* Plain-language explanations of an analysis, from templates and rules: the key and any change of
+	* key, borrowed chords, secondary dominants, chromatic chords, chords from a modal key's own
+	* scale, and cadences. They are worked out from the numerals and cadences in the analysis, so
+	* they follow a chord correction (`reharmonize`) like the numerals do.
+	*
+	* The same finding (the same numeral in the same key, or the same cadence) is one explanation
+	* with every place it applies. An explanation is tentative when every place rests on a
+	* low-confidence key or chord. Keys and key changes come first, then the rest in order of first
+	* appearance.
+	*/
+	function explain(analysis) {
+		const keys = analysis.keys ?? [];
+		const chords = analysis.chords ?? [];
+		const numerals = analysis.numerals ?? [];
+		const findings = [];
+		const chordIndexAt = (start) => chords.findIndex((c) => Math.abs(c.start - start) < SAME_TIME);
+		const chordAt = (start) => chords[chordIndexAt(start)];
+		const keyTentative = (time) => isLowConfidence(keyAt(keys, time)?.confidence);
+		/** The reason a place is tentative: its key first, then any of its chords. */
+		const tentativeFor = (time, ...starts) => {
+			if (keyTentative(time)) return "key";
+			return starts.some((s) => isLowConfidence(chordAt(s)?.confidence)) ? "chord" : void 0;
+		};
+		const spanOf = (start, end, tentative) => {
+			const index = chordIndexAt(start);
+			return {
+				start,
+				end,
+				...index >= 0 && { chordIndex: index },
+				...tentative && { tentative }
+			};
+		};
+		keys.forEach((segment, i) => {
+			const before = keys[i - 1];
+			if (before && before.tonic === segment.tonic && before.mode === segment.mode) return;
+			const first = chords.findIndex((c) => c.chord !== null && c.start >= segment.start - SAME_TIME && c.start < segment.end);
+			const previous = keys[i - 1];
+			const words = previous === void 0 ? keyText(segment) : modulationText(previous, segment);
+			const tentative = isLowConfidence(segment.confidence) ? "key" : void 0;
+			const rival = tentative && rivalKeyNote(segment);
+			const text = rival ? `${words.text} ${rival} fits almost as well.` : words.text;
+			findings.push({
+				id: `${previous === void 0 ? "key" : "modulation"}:${i}`,
+				kind: previous === void 0 ? "key" : "modulation",
+				title: words.title,
+				text: () => text,
+				span: {
+					start: segment.start,
+					end: segment.end,
+					...first >= 0 && { chordIndex: first },
+					...tentative && { tentative }
+				},
+				...previous && { relation: keyRelation(keyOf(previous), keyOf(segment)) }
+			});
+		});
+		numerals.forEach((n, i) => {
+			if (n.function === "diatonic") return;
+			const middle = (n.start + n.end) / 2;
+			const segment = keyAt(keys, middle);
+			const next = numerals[i + 1];
+			const modal = segment && n.function !== "secondary" ? modeText(n, segment) : void 0;
+			let words;
+			let kind;
+			let tentative = tentativeFor(middle, n.start);
+			if (modal) {
+				kind = "mode";
+				words = modal;
+			} else if (n.function === "borrowed") {
+				kind = "borrowed";
+				words = borrowedText(n, i === numerals.length - 1);
+			} else if (n.function === "secondary") {
+				kind = "secondary";
+				words = secondaryText(n, next);
+				tentative = tentativeFor(middle, n.start, ...next ? [next.start] : []);
+			} else {
+				kind = "chromatic";
+				words = chromaticText(n, next);
+			}
+			findings.push({
+				id: `${kind}:${keyId(n.key)}:${n.numeral}`,
+				kind,
+				title: words.title,
+				text: () => words.text,
+				span: spanOf(n.start, n.end, tentative),
+				numeral: n.numeral
+			});
+		});
+		for (const cadence of analysis.cadences ?? []) {
+			const index = numerals.findIndex((n) => Math.abs(n.start - cadence.time) < SAME_TIME);
+			const to = numerals[index];
+			const from = numerals[index - 1];
+			if (!to || !from) continue;
+			const words = cadenceText(cadence, from, to);
+			findings.push({
+				id: `cadence:${keyId(to.key)}:${cadence.type}:${cadence.from}-${cadence.to}`,
+				kind: "cadence",
+				title: words.title,
+				text: () => words.text,
+				span: spanOf(from.start, to.end, tentativeFor(to.start, from.start, to.start)),
+				cadence: cadence.type
+			});
+		}
+		const groups = /* @__PURE__ */ new Map();
+		for (const finding of findings) {
+			const group = groups.get(finding.id);
+			if (group) group.push(finding);
+			else groups.set(finding.id, [finding]);
+		}
+		const out = [...groups.values()].map((group) => {
+			const [first] = group;
+			const at = group.map((f) => f.span).toSorted((a, b) => a.start - b.start);
+			const tentative = at.every((s) => s.tentative) ? at[0]?.tentative : void 0;
+			const text = first.text(at.length);
+			return {
+				id: first.id,
+				kind: first.kind,
+				title: first.title,
+				text: tentative ? `${text} ${TENTATIVE_WORDS[tentative]}` : text,
+				at,
+				...tentative && { tentative },
+				...first.cadence && { cadence: first.cadence },
+				...first.numeral && { numeral: first.numeral },
+				...first.relation && { relation: first.relation }
+			};
+		});
+		const rank = (e) => e.kind === "key" || e.kind === "modulation" ? 0 : 1;
+		return out.toSorted((a, b) => rank(a) - rank(b) || (a.at[0]?.start ?? 0) - (b.at[0]?.start ?? 0) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+	}
+	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.LOB6x6UCcn/entry.ts
+	/**
+	* Analyse a loop from features computed by the host, and add what the host shows but must not
+	* work out itself: chord and key names spelled with flats or sharps as the key asks, whether the
+	* key is uncertain and which key rivals it, and the explanations with their teaching cards.
 	*/
 	function analyze(features, options = {}) {
 		const frames = Array.from({ length: Math.floor(features.chroma.length / 12) }, (_, i) => features.chroma.subarray(12 * i, 12 * i + 12));
@@ -885,12 +1811,43 @@ var LoopCore = (function(exports) {
 			...analysis,
 			keys: analysis.keys?.map((k) => ({
 				...k,
-				name: `${noteName(k.tonic, flats)} ${k.mode}`
+				name: `${noteName(k.tonic, flats)} ${k.mode}`,
+				lowConfidence: isLowConfidence(k.confidence),
+				rival: k.rival && {
+					...k.rival,
+					name: keyLabel(k.rival.tonic, k.rival.mode),
+					note: rivalKeyNote(k)
+				}
 			})),
 			chords: analysis.chords?.map((c) => ({
 				...c,
 				name: chordName(c.chord, flats)
-			}))
+			})),
+			explanations: explain(analysis).map((e) => {
+				const card = cardFor(e);
+				return {
+					id: e.id,
+					kind: e.kind,
+					title: e.title,
+					text: e.text,
+					chords: e.at.flatMap((span) => span.chordIndex ?? []),
+					tentative: e.tentative !== void 0,
+					card: card && {
+						id: card.id,
+						title: card.title,
+						paragraphs: card.paragraphs,
+						caption: card.example.caption,
+						example: exampleChords(card.example).map((c) => ({
+							numeral: c.numeral,
+							name: chordName(c.chord, usesFlats({
+								tonic: c.key.tonic,
+								tonality: tonalityOf(c.key.mode)
+							})),
+							beats: c.beats
+						}))
+					}
+				};
+			})
 		});
 	}
 	exports.analyze = analyze;

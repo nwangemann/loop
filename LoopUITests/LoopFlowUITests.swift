@@ -42,6 +42,24 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(heard.intersection(["C", "G", "Am", "F"]).count, 3, "heard \(heard.sorted())")
     }
 
+    /// Four bars cannot settle the key: it is marked as a guess, and a tap on it shows the key
+    /// that fits almost as well.
+    func testTheKeyIsOfferedAsAGuess() throws {
+        recordDemoLoop()
+        let key = app.buttons["key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        XCTAssertEqual(key.label, "C major")
+        XCTAssertTrue(element("key-note").exists)
+        XCTAssertFalse(element("key-rival").exists)
+
+        key.tap()
+        XCTAssertTrue(element("key-rival").waitForExistence(timeout: 3))
+        XCTAssertTrue(element("key-rival").label.contains("A minor"), element("key-rival").label)
+
+        key.tap()
+        XCTAssertTrue(element("key-rival").waitForNonExistence(timeout: 3))
+    }
+
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
     /// length, so the time between the two taps does not matter).
     private func recordDemoLoop(bars: Int = 4, arguments: [String] = []) {
