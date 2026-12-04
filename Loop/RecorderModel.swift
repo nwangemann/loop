@@ -57,8 +57,13 @@ final class RecorderModel {
     private var prepared = false
     /// Audio is stopped for the background and waits for the screen to come back.
     private(set) var isSuspended = false
-    /// Tasks that turn interruptions and route changes into `audioBroke` and `audioReturned`.
+    /// A media services reset came while suspended: the engine is rebuilt when the screen returns.
+    private var needsRebuild = false
+    /// Tasks that turn interruptions and media services resets into `audioBroke`,
+    /// `audioReturned` and `audioReset`.
     private var watchers: [Task<Void, Never>] = []
+    /// The task that watches the engine's route changes; replaced with the engine.
+    private var routeWatcher: Task<Void, Never>?
 
     init(
         usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput"),
@@ -333,6 +338,30 @@ final class RecorderModel {
         }
     }
 
+    /// The media services were reset (the system's audio server restarted): every audio object
+    /// is gone. A recording is lost as in any break; a playing loop comes back on a new engine.
+    func audioReset() {
+        guard prepared else { return }
+        audioBroke()
+        guard !isSuspended else {
+            needsRebuild = true
+            return
+        }
+        rebuildEngine()
+    }
+
+    private func rebuildEngine() {
+        needsRebuild = false
+        do {
+            try engine.rebuild()
+            Log.audio.notice("Audio engine rebuilt after a media services reset")
+        } catch {
+            Log.audio.error("Audio engine did not rebuild: \(error, privacy: .public)")
+            phase = .failed("The audio could not start. Close other audio apps and try again.")
+        }
+        watchRoutes()
+    }
+
     /// The app went to the background: stop all audio.
     func suspend() {
         guard prepared else { return }
@@ -344,7 +373,7 @@ final class RecorderModel {
     func unsuspend() {
         guard isSuspended else { return }
         isSuspended = false
-        audioReturned()
+        if needsRebuild { rebuildEngine() } else { audioReturned() }
     }
 
     private func watchBreaks() {
@@ -363,12 +392,28 @@ final class RecorderModel {
             }
         })
         watchers.append(Task { [weak self] in
-            guard let changes = self?.engine.configurationChanges() else { return }
+            for await _ in center.notifications(named: AVAudioSession.mediaServicesWereLostNotification).map({ _ in () }) {
+                self?.audioBroke()
+            }
+        })
+        watchers.append(Task { [weak self] in
+            for await _ in center.notifications(named: AVAudioSession.mediaServicesWereResetNotification).map({ _ in () }) {
+                self?.audioReset()
+            }
+        })
+        watchRoutes()
+    }
+
+    /// Watch the current engine's route changes, replacing the watcher of the one before.
+    private func watchRoutes() {
+        routeWatcher?.cancel()
+        let changes = engine.configurationChanges()
+        routeWatcher = Task { [weak self] in
             for await _ in changes {
                 self?.audioBroke()
                 self?.audioReturned()
             }
-        })
+        }
     }
 
     /// Seconds into the loop being heard now, on the audio engine's clock (0 before it plays).

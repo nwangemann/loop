@@ -47,6 +47,12 @@ The app has no background mode ([ADR 0002](adr/0002-audio-stops-in-the-backgroun
 - `audioBroke()`: a recording in progress fails with "Recording was interrupted. Tap to start again." A playing loop stays in the looping state.
 - `audioReturned()`: `LoopEngine.resume()` reactivates the session, installs a new microphone tap into a new `CaptureBuffer` (re-reading the input format and the latencies), starts the engine and plays the loop again from its start. While suspended it waits for the screen.
 
+A media services reset (`AVAudioSession.mediaServicesWereResetNotification`: the system's audio server restarted) kills every audio object and the session's category. `RecorderModel.audioReset()` treats it as a break (`audioBroke()`), then `LoopEngine.rebuild()` makes a new `AVAudioEngine` and `LoopPlayer`, sets the session up again, listens and plays the loop from its start; the route watcher subscribes to the new engine. A reset while suspended is remembered and the rebuild waits for the screen. `mediaServicesWereLostNotification` is a plain break.
+
+The session is `.playAndRecord` with `.measurement` mode and the options `.defaultToSpeaker` and `.allowBluetoothA2DP`: the loop can play on Bluetooth headphones while the phone's own microphone listens. The hands-free profile (`.allowBluetoothHFP`) is not allowed: it would take the headset's microphone, which is narrow-band telephone audio. A2DP output adds a large output latency, which the playhead already subtracts (`AVAudioSession.outputLatency`, read again after every break).
+
+In debug builds `DebugHooks` turns the Darwin notification `app.loop.Loop.resetMediaServices` into a reset notification, so the UI tests (and `xcrun simctl spawn <device> notifyutil -p app.loop.Loop.resetMediaServices`) can produce one. The real audio objects survive this, so it tests the rebuild, not their loss.
+
 A recording cannot survive a break because the capture buffer assumes gapless chunks on one clock, and a new route can bring a new sample rate.
 
 ## Shared analysis
@@ -76,6 +82,6 @@ Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G
 ## Known limits
 
 - Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
-- Interruptions, headphones and Bluetooth routes are handled in code but only the background path is tested (in the simulator); calls and route changes need a phone.
+- Interruptions, headphones and Bluetooth routes are handled in code but only the background path and a simulated media services reset are tested (in the simulator); calls, route changes, Bluetooth and a real reset need a phone.
 - One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
 - Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.

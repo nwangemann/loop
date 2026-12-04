@@ -22,7 +22,8 @@ final class LoopEngine {
     let demoBars: Int
     /// With the demo input, which progression plays (`-demoProgression borrowed`).
     let demoProgression: DemoSource.Progression
-    private let engine = AVAudioEngine()
+    /// Replaced, with the player, after a media services reset: the old ones no longer work.
+    private var engine = AVAudioEngine()
     private lazy var player = LoopPlayer(engine: engine)
     private var capture: CaptureBuffer?
     /// Seconds between a sound reaching the microphone and its samples being stamped.
@@ -49,24 +50,44 @@ final class LoopEngine {
     /// Ask for the microphone, set the session up for music, and start listening.
     func prepare() async throws {
         guard !prepared else { return }
+        if source == .microphone {
+            guard await AVAudioApplication.requestRecordPermission() else { throw Failure.microphoneDenied }
+        }
+        try start()
+        prepared = true
+    }
+
+    /// Set the session up, listen if the source is the microphone, and start the engine.
+    private func start() throws {
         let session = AVAudioSession.sharedInstance()
         switch source {
         case .demo:
             try session.setCategory(.playback)
-            try session.setActive(true)
         case .microphone:
-            guard await AVAudioApplication.requestRecordPermission() else { throw Failure.microphoneDenied }
             // Measurement mode turns off the gain control and voice processing that would
-            // reshape the music.
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker])
-            try session.setActive(true)
-            listen()
+            // reshape the music. A2DP lets the loop play on Bluetooth headphones while the
+            // microphone stays the phone's own; the hands-free profile, which would take the
+            // headset's microphone, is left out because it is telephone quality.
+            try session.setCategory(
+                .playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
         }
+        try session.setActive(true)
+        if source == .microphone { listen() }
         outputLatency = session.outputLatency
         // The mixer must exist before the engine starts, or there is nothing to render.
         _ = engine.mainMixerNode
         try engine.start()
-        prepared = true
+    }
+
+    /// After a media services reset every audio object is dead and the session has lost its
+    /// category: build a new engine and player, set the session up again, and play the loop
+    /// from its start. Watchers of `configurationChanges()` must subscribe again.
+    func rebuild() throws {
+        guard prepared else { return }
+        engine = AVAudioEngine()
+        player = LoopPlayer(engine: engine)
+        try start()
+        if let current { player.play(current) }
     }
 
     /// Install the microphone tap into a new capture buffer. Called again after every break: the
@@ -102,8 +123,9 @@ final class LoopEngine {
         if let current { player.play(current) }
     }
 
-    /// Each time the engine's input or output changes (headphones in or out, another device).
-    /// The engine has stopped by the time one arrives.
+    /// Each time this engine's input or output changes (headphones in or out, another device).
+    /// The engine has stopped by the time one arrives. Tied to the current engine, so subscribe
+    /// again after `rebuild()`.
     func configurationChanges() -> some AsyncSequence<Void, Never> {
         NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange, object: engine)
             .map { _ in () }

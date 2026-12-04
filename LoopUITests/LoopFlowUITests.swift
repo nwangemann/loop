@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 /// Drives the app the way a player does, with the demo input standing in for the microphone:
 /// record a loop, read what the app says about it, change the reading, clear it.
@@ -248,13 +249,7 @@ final class LoopFlowUITests: XCTestCase {
         app.activate()
 
         expect(element("tempo"), toRead: "120 BPM")
-        let button = app.buttons["loop-button"]
-        var heard = Set<String>()
-        for _ in 0..<12 where heard.count < 2 {
-            if let value = button.value as? String, !value.isEmpty { heard.insert(value) }
-            Thread.sleep(forTimeInterval: 0.5)
-        }
-        XCTAssertGreaterThanOrEqual(heard.count, 2, "heard \(heard.sorted())")
+        expectThePlayheadToMove()
     }
 
     /// A recording cannot carry on across a break: it is dropped with a message.
@@ -272,6 +267,37 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("prompt"), toRead: "Recording was interrupted. Tap to start again.")
         tapLoopButton()
         XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
+    }
+
+    /// After a media services reset (the system's audio server restarting) the loop plays on a
+    /// new engine, and the next loop records and plays on it too.
+    func testALoopSurvivesAMediaServicesReset() throws {
+        recordDemoLoop()
+        resetMediaServices()
+
+        expect(element("tempo"), toRead: "120 BPM")
+        expectThePlayheadToMove()
+
+        tapLoopButton()
+        XCTAssertTrue(element("tempo").waitForNonExistence(timeout: 5))
+        tapLoopButton()
+        sleep(1)
+        tapLoopButton()
+        XCTAssertTrue(element("tempo").waitForExistence(timeout: 10), "no analysis after the reset")
+        expectThePlayheadToMove()
+    }
+
+    /// A media services reset drops a recording, as any break does.
+    func testAMediaServicesResetDiscardsARecording() throws {
+        app.launchArguments += ["-demoInput", "1", "-demoBars", "4"]
+        app.launch()
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+        tapLoopButton()
+        XCTAssertTrue(app.buttons["Close loop"].waitForExistence(timeout: 5))
+
+        resetMediaServices()
+
+        expect(element("prompt"), toRead: "Recording was interrupted. Tap to start again.")
     }
 
     /// Setting the borrowed F minor to F major puts it back in the key: its card goes, and the
@@ -349,6 +375,23 @@ final class LoopFlowUITests: XCTestCase {
         sleep(1)
         tapLoopButton()
         XCTAssertTrue(element("tempo").waitForExistence(timeout: 10), "no analysis appeared")
+    }
+
+    /// Make the app believe the media services were reset (see `DebugHooks` in the app).
+    private func resetMediaServices() {
+        notify_post("app.loop.Loop.resetMediaServices")
+    }
+
+    /// The loop button's value names the chord under the playhead: within six seconds it names
+    /// at least two.
+    private func expectThePlayheadToMove(file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons["loop-button"]
+        var heard = Set<String>()
+        for _ in 0..<12 where heard.count < 2 {
+            if let value = button.value as? String, !value.isEmpty { heard.insert(value) }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(heard.count, 2, "heard \(heard.sorted())", file: file, line: line)
     }
 
     /// Tap the middle of the loop button, where a player taps. `tap()` on the element picks its
