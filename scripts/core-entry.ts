@@ -3,10 +3,16 @@
 import { analyzeLoopFeatures, type LoopOptions } from '@SOUNDSCAPE@/src/core/loop.ts';
 import type { ChordEstimate } from '@SOUNDSCAPE@/src/core/analysis.ts';
 import { cardFor, exampleChords } from '@SOUNDSCAPE@/src/core/cards.ts';
-import type { ChordQuality } from '@SOUNDSCAPE@/src/core/chord.ts';
+import { CHORD_INTERVALS, type ChordQuality } from '@SOUNDSCAPE@/src/core/chord.ts';
 import { isLowConfidence } from '@SOUNDSCAPE@/src/core/confidence.ts';
-import { correctChord, correctKey, reharmonize, type KeyChoice } from '@SOUNDSCAPE@/src/core/correction.ts';
-import { MODES } from '@SOUNDSCAPE@/src/core/mode.ts';
+import {
+  correctChord,
+  correctKey,
+  reharmonize,
+  suggestKey,
+  type KeyChoice,
+} from '@SOUNDSCAPE@/src/core/correction.ts';
+import { MODES, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
 import { explain, keyLabel, rivalKeyNote } from '@SOUNDSCAPE@/src/core/explain.ts';
 import { tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
 import { chordName, noteName, usesFlats } from '@SOUNDSCAPE@/src/core/spelling.ts';
@@ -57,8 +63,15 @@ export function analyze(
   const analysis = corrections ? applyCorrections(detected, corrections) : detected;
   const key = analysis.keys?.[0];
   const flats = usesFlats(key && { tonic: key.tonic, tonality: tonalityOf(key.mode) });
+  // Once the player has set two chords, a neighbour key they fit better, if there is one.
+  const suggestion = suggestKey(analysis);
   return JSON.stringify({
     ...analysis,
+    keySuggestion: suggestion && {
+      tonic: suggestion.tonic,
+      mode: suggestion.mode,
+      name: keyLabel(suggestion.tonic, suggestion.mode),
+    },
     keys: analysis.keys?.map((k) => ({
       ...k,
       name: `${noteName(k.tonic, flats)} ${k.mode}`,
@@ -122,5 +135,19 @@ export function keyNames(): string {
     modes.flatMap((mode) =>
       Array.from({ length: 12 }, (_, tonic) => ({ tonic, mode, name: keyLabel(tonic, mode) })),
     ),
+  );
+}
+
+/**
+ * Every chord the player can set, each root with each quality soundscape knows, named as the
+ * analysis names chords in the key `tonic` `mode`.
+ */
+export function chordNames(tonic: number, mode: Mode): string {
+  const flats = usesFlats({ tonic, tonality: tonalityOf(mode) });
+  const qualities = Object.keys(CHORD_INTERVALS) as ChordQuality[];
+  return JSON.stringify(
+    Array.from({ length: 12 }, (_, root) =>
+      qualities.map((quality) => ({ root, quality, name: chordName({ root, quality }, flats) })),
+    ).flat(),
   );
 }

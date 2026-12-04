@@ -170,12 +170,14 @@ private struct AnalysisPanel: View {
         .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
         .sheet(isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
             if let analysis = model.analysis, let shown, shown < (analysis.chords?.count ?? 0) {
-                ChordSheet(analysis: analysis, index: shown)
+                ChordSheet(model: model, analysis: analysis, index: shown)
                     .presentationDetents([.medium, .large])
             }
         }
-        .onChange(of: model.analysis) {
-            shown = nil
+        .onChange(of: model.analysis) { old, new in
+            // A correction reruns the analysis with the sheet open: keep it open unless the chords
+            // it points at are gone.
+            if new?.chords?.count != old?.chords?.count { shown = nil }
             showsKey = false
         }
     }
@@ -205,6 +207,18 @@ private struct AnalysisPanel: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("key-note")
+            }
+            if let suggestion = analysis.keySuggestion {
+                HStack {
+                    Text("Your chords fit \(suggestion.name) better")
+                        .font(.footnote)
+                    Spacer()
+                    Button("Use it") { model.setKey(suggestion.choice) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(model.isAnalysing)
+                        .accessibilityIdentifier("key-suggestion")
+                }
             }
             if showsKey {
                 keyDisclosure(analysis, rival: rival)
@@ -311,6 +325,8 @@ private struct AnalysisPanel: View {
                         VStack(spacing: 4) {
                             Text(chord.name)
                                 .font(.headline)
+                                // A chord the player set is underlined.
+                                .underline(chord.userSet == true)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                             Text(numeral ?? " ")

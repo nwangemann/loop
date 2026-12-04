@@ -53,6 +53,17 @@ public struct Corrections: Codable, Sendable, Equatable {
     }
 }
 
+/// A chord the player can set, named as the analysis would name it in the loop's key.
+public struct ChordName: Codable, Sendable, Equatable, Identifiable {
+    public let root: Int
+    /// soundscape's quality name: "maj", "min", "7" and so on.
+    public let quality: String
+    /// "Ebm7".
+    public let name: String
+
+    public var id: String { "\(root) \(quality)" }
+}
+
 /// A key the player can choose, named as the analysis names keys.
 public struct KeyName: Codable, Sendable, Equatable, Identifiable {
     public let tonic: Int

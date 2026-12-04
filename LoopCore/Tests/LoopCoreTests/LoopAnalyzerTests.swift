@@ -108,6 +108,101 @@ import Testing
         #expect(names.contains { $0.tonic == 9 && $0.mode == "minor" && $0.name == "A minor" })
     }
 
+    /// The fix for the chord at `index` of `analysis`: the middle of its span.
+    private func fix(_ analysis: LoopAnalysis, _ index: Int, root: Int?, quality: String?) throws -> Corrections.ChordFix {
+        let chord = try #require(analysis.chords?[index])
+        return .init(time: (chord.start + chord.end) / 2, root: root, quality: quality)
+    }
+
+    /// A chord the player sets replaces the detected one, and the numerals follow it.
+    @Test func takesAChordThePlayerSets() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let detected = try await analyzer.analyze(features)
+        let corrections = Corrections(chords: [try fix(detected, 1, root: 4, quality: "min")])
+        let analysis = try await analyzer.analyze(features, corrections: corrections)
+
+        let chords = try #require(analysis.chords)
+        #expect(chords.map(\.name) == ["C", "Em", "Am", "F"])
+        #expect(chords[1].userSet == true)
+        #expect(chords[1].chord == .init(root: 4, quality: "min"))
+        #expect(chords[0].userSet != true)
+        #expect(analysis.numeral(at: chords[1].start) == "iii")
+
+        // "No chord".
+        let silent = try await analyzer.analyze(
+            features, corrections: Corrections(chords: [try fix(detected, 1, root: nil, quality: nil)]))
+        #expect(silent.chords?[1].name == "N.C.")
+        #expect(silent.chords?[1].chord == nil)
+    }
+
+    /// A chord set equal to its neighbour shares its numeral: the theory reads one held chord.
+    @Test func aChordSetLikeItsNeighbourSharesItsNumeral() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let detected = try await analyzer.analyze(features)
+        let analysis = try await analyzer.analyze(
+            features, corrections: Corrections(chords: [try fix(detected, 1, root: 0, quality: "maj")]))
+        let chords = try #require(analysis.chords)
+        #expect(chords.map(\.name) == ["C", "C", "Am", "F"])
+        #expect(analysis.numerals?.count == 3)
+        #expect(analysis.numeral(at: chords[0].start) == "I")
+        #expect(analysis.numeral(at: chords[1].start) == "I")
+        #expect(analysis.numeral(at: chords[2].start) == "vi")
+    }
+
+    /// Setting the borrowed chord back into the key takes its teaching card away.
+    @Test func aCorrectedChordLosesItsExplanation() async throws {
+        let rate = 48_000.0
+        let loop = Audio(samples: DemoSource.samples(seconds: 8, sampleRate: rate, progression: .borrowed), sampleRate: rate)
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(loop)
+        let detected = try await analyzer.analyze(features)
+        #expect(detected.explanation(forChord: 2) != nil)
+        let analysis = try await analyzer.analyze(
+            features, corrections: Corrections(chords: [try fix(detected, 2, root: 5, quality: "maj")]))
+        #expect(analysis.chords?[2].name == "F")
+        #expect(analysis.explanation(forChord: 2) == nil)
+    }
+
+    /// Two corrected chords that fit G major better than C major bring G major up as a suggestion;
+    /// a key the player set is left alone.
+    @Test func suggestsTheKeyTheCorrectionsPointTo() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let detected = try await analyzer.analyze(features)
+        #expect(detected.keySuggestion == nil)
+        let fixes = [try fix(detected, 2, root: 2, quality: "maj"), try fix(detected, 3, root: 4, quality: "min")]
+        let analysis = try await analyzer.analyze(features, corrections: Corrections(chords: fixes))
+        #expect(analysis.chords?.map(\.name) == ["C", "G", "D", "Em"])
+        #expect(analysis.keySuggestion?.name == "G major")
+
+        let settled = try await analyzer.analyze(
+            features, corrections: Corrections(key: .init(tonic: 0, mode: "major"), chords: fixes))
+        #expect(settled.keySuggestion == nil)
+    }
+
+    /// A chord fix is kept by its time in the loop, so it holds when the loop is read at another
+    /// tempo.
+    @Test func aChordFixHoldsAtAnotherTempo() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let detected = try await analyzer.analyze(features)
+        let corrections = Corrections(chords: [try fix(detected, 1, root: 4, quality: "min")])
+        let halved = try await analyzer.analyze(features, beats: 8, corrections: corrections)
+        #expect(halved.chords?.map(\.name) == ["C", "Em", "Am", "F"])
+    }
+
+    @Test func namesEveryChordInTheKey() async throws {
+        let analyzer = try LoopAnalyzer()
+        let inC = try await analyzer.chordNames(in: .init(tonic: 0, mode: "major"))
+        #expect(inC.count == 12 * 11)
+        #expect(inC.first { $0.root == 9 && $0.quality == "min" }?.name == "Am")
+        #expect(inC.first { $0.root == 7 && $0.quality == "7" }?.name == "G7")
+        let inF = try await analyzer.chordNames(in: .init(tonic: 5, mode: "major"))
+        #expect(inF.first { $0.root == 10 && $0.quality == "maj" }?.name == "Bb")
+    }
+
     @Test func namesATempoReading() {
         let reading = LoopAnalysis.TempoCandidate(beats: 16, bars: 4, beatsPerBar: 4, bpm: 119.6, score: 1)
         #expect(reading.label == "120 BPM · 4 bars of 4")

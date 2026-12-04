@@ -29,6 +29,8 @@ final class RecorderModel {
     private(set) var corrections = Corrections()
     /// Every key the player can choose, named by the analysis script.
     private(set) var keyNames: [KeyName] = []
+    /// Every chord the player can set, spelled for the loop's key by the analysis script.
+    private(set) var chordNames: [ChordName] = []
 
     let usesDemoInput: Bool
     private let engine: LoopEngine
@@ -135,6 +137,33 @@ final class RecorderModel {
     func setKey(_ choice: Corrections.KeyChoice?) {
         guard corrections.key != choice else { return }
         corrections.key = choice
+        reread()
+    }
+
+    /// Set the chord at `index` (nil for "no chord") and read the loop again. The fix is kept by
+    /// the time in the middle of the chord, so it holds when the loop is read at another tempo.
+    func setChord(_ index: Int, to chord: LoopAnalysis.Chord.Value?) {
+        guard let span = analysis?.chords?[index] else { return }
+        var fixes = corrections.chords.filter { !(span.start <= $0.time && $0.time < span.end) }
+        fixes.append(.init(time: (span.start + span.end) / 2, root: chord?.root, quality: chord?.quality))
+        corrections.chords = fixes
+        reread()
+    }
+
+    /// Go back to the detected chord at `index`.
+    func resetChord(_ index: Int) {
+        guard let span = analysis?.chords?[index] else { return }
+        corrections.chords.removeAll { span.start <= $0.time && $0.time < span.end }
+        reread()
+    }
+
+    /// The chord the player can set with `root` and `quality`, named for the loop's key.
+    func chordName(root: Int, quality: String) -> String? {
+        chordNames.first { $0.root == root && $0.quality == quality }?.name
+    }
+
+    /// Run the analysis again at the current tempo reading, with the corrections.
+    private func reread() {
         let beats = analysis?.beats?.count
         let beatsPerBar = analysis?.beatsPerBar
         Task { await runAnalysis(beats: beats, beatsPerBar: beatsPerBar) }
@@ -160,6 +189,9 @@ final class RecorderModel {
             guard phase == .looping else { return }
             analysis = result
             if beats == nil { readings = result.tempoCandidates }
+            if let key = result.keys?.first {
+                chordNames = (try? await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))) ?? []
+            }
         } catch {
             phase = .failed("The loop could not be analysed. Tap to try again.")
         }

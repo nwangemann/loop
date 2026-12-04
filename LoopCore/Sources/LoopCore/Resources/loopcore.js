@@ -1299,10 +1299,6 @@ var LoopCore = (function(exports) {
 			});
 		});
 	}
-	/** Whether a 0–1 confidence is low; no confidence (the detector gave none) is not low. */
-	function isLowConfidence(confidence) {
-		return confidence !== void 0 && !Number.isNaN(confidence) && confidence < .25;
-	}
 	// src/core/chord.ts
 	/**
 	* Chord qualities as semitone intervals above the root. The names are Harte shorthands,
@@ -1378,6 +1374,10 @@ var LoopCore = (function(exports) {
 	function chordPitchClasses(chord) {
 		return CHORD_INTERVALS[chord.quality].map((interval) => pitchClass(chord.root + interval));
 	}
+	/** Whether a 0–1 confidence is low; no confidence (the detector gave none) is not low. */
+	function isLowConfidence(confidence) {
+		return confidence !== void 0 && !Number.isNaN(confidence) && confidence < .25;
+	}
 	// src/core/correction.ts
 	/**
 	* The chords with the one at `index` replaced by a chord the listener set (`null` for no chord).
@@ -1440,6 +1440,51 @@ var LoopCore = (function(exports) {
 			confidence: 1,
 			userSet: true
 		} : k);
+	}
+	const keyChoice = (key) => ({
+		tonic: key.tonic,
+		mode: key.tonality
+	});
+	/** How many of the chords are diatonic in the key. */
+	const fit = (list, key) => list.filter((c) => romanNumeral(c.chord, key)?.function === "diatonic").length;
+	/**
+	* A neighbour key (relative, a fifth either way, parallel) that the listener's corrected chords
+	* fit better than the key detected for their segment, or undefined. It takes at least two chords
+	* the listener set in the segment, and the neighbour must hold more of them diatonically than the
+	* current key does; ties between neighbours go to the one more of all the segment's chords fit.
+	* Segments the listener already set are left alone. Modal keys are compared as major or minor.
+	*/
+	function suggestKey(analysis) {
+		const keys = analysis.keys ?? [];
+		const chords = analysis.chords ?? [];
+		for (const [index, segment] of keys.entries()) {
+			if (segment.userSet) continue;
+			const inside = chords.filter((c) => c.chord !== null && (c.start + c.end) / 2 >= segment.start && (c.start + c.end) / 2 < segment.end);
+			const mine = inside.filter((c) => c.userSet);
+			if (mine.length < 2) continue;
+			const [current, ...others] = neighbourKeys({
+				tonic: segment.tonic,
+				tonality: tonalityOf(segment.mode)
+			});
+			if (!current) continue;
+			const fitsNow = fit(mine, current);
+			let best;
+			for (const key of others) {
+				const fits = fit(mine, key);
+				const all = fit(inside, key);
+				if (!best || fits > best.fits || fits === best.fits && all > best.all) best = {
+					key,
+					fits,
+					all
+				};
+			}
+			if (best && best.fits > fitsNow && best.fits >= 2) return {
+				index,
+				...keyChoice(best.key),
+				fits: best.fits,
+				fitsNow
+			};
+		}
 	}
 	// src/core/spelling.ts
 	const SHARPS = [
@@ -1963,7 +2008,7 @@ var LoopCore = (function(exports) {
 		const rank = (e) => e.kind === "key" || e.kind === "modulation" ? 0 : 1;
 		return out.toSorted((a, b) => rank(a) - rank(b) || (a.at[0]?.start ?? 0) - (b.at[0]?.start ?? 0) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 	}
-	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.Li9Cwuq4Q5/entry.ts
+	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.7QybSgLKsD/entry.ts
 	/**
 	* Analyse a loop from features computed by the host, and add what the host shows but must not
 	* work out itself: chord and key names spelled with flats or sharps as the key asks, whether the
@@ -1990,8 +2035,14 @@ var LoopCore = (function(exports) {
 			tonic: key.tonic,
 			tonality: tonalityOf(key.mode)
 		});
+		const suggestion = suggestKey(analysis);
 		return JSON.stringify({
 			...analysis,
+			keySuggestion: suggestion && {
+				tonic: suggestion.tonic,
+				mode: suggestion.mode,
+				name: keyLabel(suggestion.tonic, suggestion.mode)
+			},
 			keys: analysis.keys?.map((k) => ({
 				...k,
 				name: `${noteName(k.tonic, flats)} ${k.mode}`,
@@ -2063,7 +2114,27 @@ var LoopCore = (function(exports) {
 			name: keyLabel(tonic, mode)
 		}))));
 	}
+	/**
+	* Every chord the player can set, each root with each quality soundscape knows, named as the
+	* analysis names chords in the key `tonic` `mode`.
+	*/
+	function chordNames(tonic, mode) {
+		const flats = usesFlats({
+			tonic,
+			tonality: tonalityOf(mode)
+		});
+		const qualities = Object.keys(CHORD_INTERVALS);
+		return JSON.stringify(Array.from({ length: 12 }, (_, root) => qualities.map((quality) => ({
+			root,
+			quality,
+			name: chordName({
+				root,
+				quality
+			}, flats)
+		}))).flat());
+	}
 	exports.analyze = analyze;
+	exports.chordNames = chordNames;
 	exports.keyNames = keyNames;
 	return exports;
 })({});

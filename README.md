@@ -24,6 +24,10 @@ Measured in soundscape on 900 loops cut from solo-guitar recordings and degraded
 
 Not yet measured: recordings from a real phone in a real room, and instruments other than guitar.
 
+## Corrections
+
+When the app hears a chord wrong, tap it and set the right one: a root and a chord type (major, minor, 7, and more under "More"), or "No chord". The numerals and explanations follow, and if two of your chords fit a neighbouring key better, the app offers that key. Corrections stay when you change the tempo reading, and "Use detected chord" or "Use detected key" undoes them.
+
 ## Teaching cards
 
 Tap a chord to see what it is doing in the key. A chord from outside the key (borrowed from the parallel minor, a secondary dominant, a chromatic or modal chord) is marked with a dot and opens soundscape's explanation of it, with a short lesson and an example progression. Chords that belong to the key have no card yet: the sheet just says so.

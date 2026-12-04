@@ -166,6 +166,53 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
     }
 
+    /// Setting the borrowed F minor to F major puts it back in the key: its card goes, and the
+    /// detected chord can be had back.
+    func testCorrectingABorrowedChord() throws {
+        recordDemoLoop(arguments: ["-demoProgression", "borrowed"])
+        element("chord-2").tap()
+        expect(element("explanation-title"), toRead: "iv borrowed from C minor")
+
+        app.buttons["quality-maj"].tap()
+        expect(element("explanation-title"), toRead: "F belongs to C major.")
+        XCTAssertFalse(element("card-title").exists)
+        XCTAssertEqual(element("chord-note").label, "Set by you")
+
+        app.buttons["chord-reset"].tap()
+        expect(element("explanation-title"), toRead: "iv borrowed from C minor")
+        XCTAssertTrue(element("card-title").waitForExistence(timeout: 3))
+    }
+
+    /// Two chords set to D and Em point to G major, which the panel then offers.
+    func testCorrectedChordsSuggestAKey() throws {
+        recordDemoLoop()
+        setChord(2, root: 2, quality: "maj")
+        setChord(3, root: 4, quality: "min")
+        XCTAssertTrue(element("chord-2").label.hasPrefix("D,"), element("chord-2").label)
+        XCTAssertTrue(element("chord-3").label.hasPrefix("Em,"), element("chord-3").label)
+
+        let suggestion = app.buttons["key-suggestion"]
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        suggestion.tap()
+        expect(element("key"), toRead: "G major")
+        XCTAssertFalse(suggestion.waitForExistence(timeout: 1))
+    }
+
+    /// Open the chord at `index`, pick a root, then a quality, and close the sheet.
+    private func setChord(_ index: Int, root: Int, quality: String) {
+        element("chord-\(index)").tap()
+        let sheet = element("chord-sheet")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        app.buttons["root-\(root)"].tap()
+        let qualityButton = app.buttons["quality-\(quality)"]
+        XCTAssertTrue(qualityButton.waitForExistence(timeout: 3))
+        qualityButton.tap()
+        XCTAssertTrue(element("chord-note").waitForExistence(timeout: 5))
+        // Not a swipe: the sheet has been scrolled to reach the picker, so a swipe scrolls back.
+        app.buttons["chord-sheet-done"].tap()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
     /// length, so the time between the two taps does not matter).
     private func recordDemoLoop(bars: Int = 4, arguments: [String] = []) {

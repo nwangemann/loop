@@ -63,6 +63,17 @@ public actor LoopAnalyzer {
         return try JSONDecoder().decode([KeyName].self, from: json)
     }
 
+    /// Every chord the player can set (each root with each quality, roots in order, qualities in
+    /// soundscape's order: maj, min, dim, aug, sus2, sus4, 7, maj7, min7, dim7, hdim7), spelled for
+    /// the key.
+    public func chordNames(in key: Corrections.KeyChoice) throws -> [ChordName] {
+        context.exception = nil
+        let result = core.invokeMethod("chordNames", withArguments: [key.tonic, key.mode])
+        if let exception = context.exception { throw Failure.script(exception.toString()) }
+        guard let json = result?.toString()?.data(using: .utf8) else { throw Failure.script("no result") }
+        return try JSONDecoder().decode([ChordName].self, from: json)
+    }
+
     /// A Float64Array holding a copy of `values`.
     private func typedArray(_ values: [Double]) throws -> JSValue {
         let ref = context.jsGlobalContextRef

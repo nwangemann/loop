@@ -43,6 +43,11 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
             public let root: Int
             /// soundscape's quality name: "maj", "min", "7" and so on.
             public let quality: String
+
+            public init(root: Int, quality: String) {
+                self.root = root
+                self.quality = quality
+            }
         }
     }
 
@@ -108,6 +113,9 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
     /// Every plausible reading of the loop's length, best first.
     public let tempoCandidates: [TempoCandidate]
     public let explanations: [Explanation]?
+    /// A neighbour key the player's corrected chords fit better than the key shown; it takes at
+    /// least two corrected chords.
+    public let keySuggestion: KeyName?
 
     /// Bars a loop needs before its key is worth trusting. Measured in soundscape (ADR 0026): at
     /// 8 bars the key or a close relative is found 91% of the time.
@@ -143,8 +151,9 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         explanations?.first { $0.kind == "key" }
     }
 
-    /// The numeral of the chord that starts at `time`, if it has one.
+    /// The numeral sounding at `time`, if there is one. Equal chords side by side share one
+    /// numeral (a corrected chord can equal its neighbour), so look it up by time, not by start.
     public func numeral(at time: Double) -> String? {
-        numerals?.first { abs($0.start - time) < 1e-6 }?.numeral
+        numerals?.first { $0.start - 1e-6 <= time && time < $0.end - 1e-6 }?.numeral
     }
 }
