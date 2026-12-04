@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Start-up failures can be retried: when the microphone is refused, or the audio or the analysis script does not start, a tap on the loop button tries start-up again instead of clearing to a screen that cannot record (before, a refused microphone led to "That loop was too short to hear", and a missing script to "Listening to the loop…" for ever). A refused microphone also gets an Open Settings button. Start-up is tried again when the app comes back to the screen.
+
 - Faster features: the loop is downsampled once and then tiled, not tiled and then downsampled (the filter wraps across the seam, so the result is the same, matched to soundscape `loopFeatures`). 35 ms → 25 ms for a 16-second loop on an M1 Pro (optimised build).
 
 - Three-bar loops: the analysis (soundscape `5f14956`) reads loops of 3 bars, so C G Am in three bars of 4 reads as 3 bars at the tempo played instead of 4 bars of 3. On soundscape's loop evaluation (GuitarSet, phone condition) 3-bar loops' bar lines go from 31% to 87% right; 2 and 4-bar loops lose a few points. A four-bar loop's tempo menu now offers "90 BPM · 3 bars of 4" where it offered "4 bars of 3".

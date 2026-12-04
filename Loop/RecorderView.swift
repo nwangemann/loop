@@ -108,6 +108,7 @@ private struct LoopButton: View {
     let model: RecorderModel
     /// The ring keeps it up to date while a loop plays.
     let playhead: Playhead
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 20) {
@@ -147,6 +148,14 @@ private struct LoopButton: View {
                 .multilineTextAlignment(.center)
                 .frame(minHeight: 44)
                 .accessibilityIdentifier("prompt")
+
+            if model.microphoneDenied, case .failed = model.phase,
+                let settings = URL(string: UIApplication.openSettingsURLString)
+            {
+                Button("Open Settings") { openURL(settings) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("open-settings")
+            }
         }
     }
 

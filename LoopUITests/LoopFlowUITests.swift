@@ -313,6 +313,31 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("prompt"), toRead: "Recording was interrupted. Tap to start again.")
     }
 
+    /// With the microphone refused, a tap asks again instead of starting a loop that cannot record,
+    /// and the screen offers Settings.
+    func testARefusedMicrophoneOffersSettings() throws {
+        app.resetAuthorizationStatus(for: .microphone)
+        app.launchArguments += ["-demoInput", "0", "-inMemoryStore", "1"]
+        app.launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let refuse = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        XCTAssertTrue(refuse.waitForExistence(timeout: 15), "no microphone alert")
+        refuse.tap()
+
+        let denied = "Loop needs the microphone. Allow it in Settings, then come back."
+        expect(element("prompt"), toRead: denied)
+        XCTAssertTrue(app.buttons["open-settings"].exists)
+
+        tapLoopButton()
+        sleep(2)
+        XCTAssertEqual(element("prompt").label, denied)
+        XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
+
+        app.buttons["open-settings"].tap()
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 10), "Settings did not open")
+    }
+
     /// Setting the borrowed F minor to F major puts it back in the key: its card goes, and the
     /// detected chord can be had back.
     func testCorrectingABorrowedChord() throws {

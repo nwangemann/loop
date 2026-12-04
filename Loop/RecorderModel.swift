@@ -55,6 +55,10 @@ final class RecorderModel {
     private var recordingStart = 0.0
     /// Audio has started at least once; breaks before that are ignored.
     private var prepared = false
+    /// `prepare()` is running, so a second tap or the screen coming back does not start another.
+    private var isPreparing = false
+    /// Start-up stopped because the microphone is not allowed: the screen offers Settings.
+    private(set) var microphoneDenied = false
     /// Audio is stopped for the background and waits for the screen to come back.
     private(set) var isSuspended = false
     /// A media services reset came while suspended: the engine is rebuilt when the screen returns.
@@ -80,10 +84,15 @@ final class RecorderModel {
 
     /// Start listening as soon as the screen appears, so the first tap has audio behind it.
     func prepare() async {
+        guard !isPreparing else { return }
+        isPreparing = true
+        defer { isPreparing = false }
         do {
             try await engine.prepare()
+            microphoneDenied = false
         } catch LoopEngine.Failure.microphoneDenied {
             Log.audio.notice("Microphone permission denied")
+            microphoneDenied = true
             phase = .failed("Loop needs the microphone. Allow it in Settings, then come back.")
             return
         } catch {
@@ -94,8 +103,9 @@ final class RecorderModel {
         if analyzer == nil {
             do {
                 let analyzer = try LoopAnalyzer()
-                self.analyzer = analyzer
                 keyNames = try await analyzer.keyNames()
+                // Kept only once it answers, so a retry after a failure starts it afresh.
+                self.analyzer = analyzer
             } catch {
                 // Without the script nothing can be read; the app is broken, not the audio.
                 Log.analysis.fault("Analysis script did not load: \(error, privacy: .public)")
@@ -109,6 +119,15 @@ final class RecorderModel {
         }
     }
 
+    /// Start-up failed and nothing can be recorded: try it again, and say so only if it fails again.
+    private func retryPrepare() {
+        guard !isPreparing else { return }
+        Task {
+            await prepare()
+            if prepared { phase = .idle }
+        }
+    }
+
     /// The main button.
     func tap() {
         notice = nil
@@ -118,6 +137,8 @@ final class RecorderModel {
             phase = .recording(since: Date())
         case .recording:
             closeLoop(at: engine.now())
+        case .failed where !prepared:
+            retryPrepare()
         case .looping, .failed:
             clear()
         }
@@ -371,6 +392,11 @@ final class RecorderModel {
 
     /// The screen is back after `suspend()`.
     func unsuspend() {
+        if !prepared, case .failed = phase {
+            // Back from Settings, perhaps with the microphone allowed.
+            retryPrepare()
+            return
+        }
         guard isSuspended else { return }
         isSuspended = false
         if needsRebuild { rebuildEngine() } else { audioReturned() }
