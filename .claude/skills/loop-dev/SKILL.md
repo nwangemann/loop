@@ -11,9 +11,19 @@ description: How to build, test, run and verify the Loop iOS app. Use before run
 ./scripts/check.sh
 ```
 
-Runs `swift test` for `LoopCore` on the host, then an `xcodebuild` simulator build into `build/`. On failure it prints only the diagnostics; the full log is `build/check.log`.
+Runs `swift test` for `LoopCore` on the host, then an `xcodebuild build-for-testing` simulator build (app and UI tests) into `build/`. On failure it prints only the diagnostics; the full log is `build/check.log`.
 
 Core only (fast loop): `swift test --package-path LoopCore`. Add `-c release` to see optimised timings; the timing test prints the split between signal features and theory.
+
+## UI tests
+
+```sh
+./scripts/ui-test.sh
+```
+
+Runs `LoopUITests` in the iPhone 17 simulator (boots it itself; about 20 s with a warm build). On failure it prints the failing lines; the full log is `build/ui-test.log`. `check.sh` only compiles the UI tests, so run this after any change to a view.
+
+The tests launch with `-demoInput 1 -demoBars 4`: the demo progression, and a loop of exactly four bars however late the taps land. Find views by `accessibilityIdentifier` (`loop-button`, `tempo`, `key`, `chord-N`, `half-time`, `double-time`); the `element(_:)` helper searches every element type.
 
 ## Rebuild the analysis script
 

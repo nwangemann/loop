@@ -29,9 +29,12 @@ final class RecorderModel {
     private var features: LoopFeatures?
     private var recordingStart = 0.0
 
-    init(usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput")) {
+    init(
+        usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput"),
+        demoBars: Int = UserDefaults.standard.integer(forKey: "demoBars")
+    ) {
         self.usesDemoInput = usesDemoInput
-        engine = LoopEngine(source: usesDemoInput ? .demo : .microphone)
+        engine = LoopEngine(source: usesDemoInput ? .demo : .microphone, demoBars: demoBars)
     }
 
     /// Start listening as soon as the screen appears, so the first tap has audio behind it.

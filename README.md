@@ -27,10 +27,11 @@ Not yet measured: recordings from a real phone in a real room, and instruments o
 Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.xcodeproj` and run the `Loop` scheme, or:
 
 ```sh
-./scripts/check.sh   # core tests on the Mac, then a simulator build
+./scripts/check.sh     # core tests on the Mac, then a simulator build of the app and UI tests
+./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
 ```
 
-To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression.
+To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars.
 
 The analysis script is checked in. To rebuild it from a soundscape checkout beside this one, run `./scripts/build-core.sh` (needs Node 24).
 

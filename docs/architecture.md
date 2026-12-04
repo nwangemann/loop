@@ -3,8 +3,9 @@
 ## Layers
 
 - `Loop/`: the app. `RecorderView` is the one screen; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine.
+- `LoopUITests/`: UI tests that drive the app in the simulator with the demo input (see below).
 - `LoopCore/`: a Swift package with everything that is not UI. It builds and tests on the Mac.
-- `scripts/`: `check.sh` (tests and a simulator build), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs).
+- `scripts/`: `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs).
 
 ## From tap to chords
 
@@ -27,7 +28,7 @@ On an Apple M1 Pro, for a 16-second loop recorded at 48 kHz: features 36 ms, the
 
 ## Demo input
 
-Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G, Am, F, a bar each at 120 BPM) and never touches the microphone. The progression starts at the first tap and the second tap counts as landing on the nearest bar line. Cutting, playback and analysis are the real ones.
+Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G, Am, F, a bar each at 120 BPM) and never touches the microphone. The progression starts at the first tap and the second tap counts as landing on the nearest bar line. Cutting, playback and analysis are the real ones. With `-demoBars N` as well, the loop is exactly N bars whatever the time between the taps; the UI tests use it, because taps sent to the simulator land late by varying amounts. Each chord in the chord row is one accessibility element, `chord-0`, `chord-1` and so on, labelled with its name and numeral.
 
 ## Known limits
 

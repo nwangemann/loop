@@ -158,14 +158,15 @@ private struct AnalysisPanel: View {
         TimelineView(.periodic(from: .now, by: 0.05)) { context in
             let position = model.position(at: context.date)
             HStack(spacing: 6) {
-                ForEach(analysis.chords ?? []) { chord in
+                ForEach(Array((analysis.chords ?? []).enumerated()), id: \.element.id) { index, chord in
                     let sounding = position >= chord.start && position < chord.end
+                    let numeral = analysis.numeral(at: chord.start)
                     VStack(spacing: 4) {
                         Text(chord.name)
                             .font(.headline)
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
-                        Text(analysis.numeral(at: chord.start) ?? " ")
+                        Text(numeral ?? " ")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -173,6 +174,9 @@ private struct AnalysisPanel: View {
                     .background(
                         sounding ? Color.accentColor.opacity(0.9) : .white.opacity(0.08),
                         in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(chord.name), \(numeral ?? "")")
+                    .accessibilityIdentifier("chord-\(index)")
                 }
             }
         }

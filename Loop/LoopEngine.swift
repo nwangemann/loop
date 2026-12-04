@@ -17,6 +17,9 @@ final class LoopEngine {
     }
 
     let source: Source
+    /// With the demo input, the loop's length in bars when above 0 (`-demoBars 4`), so a test
+    /// gets the same loop however late its taps land. 0 rounds the time between the taps.
+    let demoBars: Int
     private let engine = AVAudioEngine()
     private lazy var player = LoopPlayer(engine: engine)
     private var capture: CaptureBuffer?
@@ -24,8 +27,9 @@ final class LoopEngine {
     private var inputLatency = 0.0
     private var prepared = false
 
-    init(source: Source) {
+    init(source: Source, demoBars: Int = 0) {
         self.source = source
+        self.demoBars = demoBars
     }
 
     /// Seconds on the clock the audio hardware stamps its buffers with.
@@ -81,7 +85,7 @@ final class LoopEngine {
             // The progression starts on the first tap; the second tap counts as landing on the
             // nearest bar line, as a player's would.
             sampleRate = 48_000
-            let bars = max(1, ((end - start) / DemoSource.bar).rounded())
+            let bars = demoBars > 0 ? Double(demoBars) : max(1, ((end - start) / DemoSource.bar).rounded())
             let lead = 0.1
             let silence = [Float](repeating: 0, count: Int(lead * sampleRate))
             let music = DemoSource.samples(seconds: bars * DemoSource.bar + 0.2, sampleRate: sampleRate)
