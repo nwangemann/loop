@@ -39,11 +39,19 @@ final class SavedLoop {
     func update(from analysis: LoopAnalysis, corrections: Corrections) {
         beats = analysis.beats?.count
         beatsPerBar = analysis.beatsPerBar
-        self.corrections = (try? JSONEncoder().encode(corrections)) ?? Data()
+        do {
+            self.corrections = try JSONEncoder().encode(corrections)
+        } catch {
+            Log.library.error("Corrections did not encode: \(error, privacy: .public)")
+        }
         keyName = analysis.keys?.first?.name
         tempo = analysis.tempo
         chordNames = (analysis.chords ?? []).map(\.name)
-        labels = analysis.truth.flatMap { try? JSONEncoder().encode($0) }
+        do {
+            labels = try analysis.truth.map { try JSONEncoder().encode($0) }
+        } catch {
+            Log.library.error("Labels did not encode: \(error, privacy: .public)")
+        }
     }
 
     /// "C major 120 BPM 2026-12-04": what a shared copy is called.
@@ -54,8 +62,15 @@ final class SavedLoop {
             .replacingOccurrences(of: "/", with: "-")
     }
 
+    /// The corrections as saved; none when the record holds none or they no longer decode.
     var savedCorrections: Corrections {
-        (try? JSONDecoder().decode(Corrections.self, from: corrections)) ?? Corrections()
+        guard !corrections.isEmpty else { return Corrections() }
+        do {
+            return try JSONDecoder().decode(Corrections.self, from: corrections)
+        } catch {
+            Log.library.error("Saved corrections did not decode: \(error, privacy: .public)")
+            return Corrections()
+        }
     }
 }
 
@@ -68,6 +83,17 @@ final class LoopLibrary {
     /// The files last laid out for sharing each loop, with the name and labels they were made
     /// from. Views ask for them on every render; this keeps that free of file work.
     private var shared: [UUID: (name: String, labels: Data?, files: [URL])] = [:]
+
+    /// The library, or nil (logged) when the store cannot be opened: the app then works without
+    /// saved loops.
+    static func open() -> LoopLibrary? {
+        do {
+            return try LoopLibrary()
+        } catch {
+            Log.library.fault("Saved loops are unavailable: \(error, privacy: .public)")
+            return nil
+        }
+    }
 
     /// `inMemory` (`-inMemoryStore 1`) gives an empty store and a scratch folder, for UI tests.
     init(inMemory: Bool = UserDefaults.standard.bool(forKey: "inMemoryStore")) throws {
@@ -89,25 +115,54 @@ final class LoopLibrary {
     func save(_ audio: Audio, analysis: LoopAnalysis, corrections: Corrections) throws -> SavedLoop {
         let id = UUID()
         let loop = SavedLoop(id: id, fileName: "\(id.uuidString).wav", duration: audio.duration)
-        try LoopFile.write(audio, to: url(of: loop))
-        loop.update(from: analysis, corrections: corrections)
-        context.insert(loop)
-        try context.save()
+        var inserted = false
+        do {
+            try LoopFile.write(audio, to: url(of: loop))
+            loop.update(from: analysis, corrections: corrections)
+            context.insert(loop)
+            inserted = true
+            try context.save()
+        } catch {
+            Log.library.error("Saving a loop failed: \(error, privacy: .public)")
+            // Leave neither half behind.
+            if inserted { context.delete(loop) }
+            removeIfPresent(url(of: loop))
+            throw error
+        }
         return loop
     }
 
     func audio(of loop: SavedLoop) throws -> Audio {
-        try LoopFile.read(url(of: loop))
+        do {
+            return try LoopFile.read(url(of: loop))
+        } catch {
+            Log.library.error("Audio of saved loop \(loop.id, privacy: .public) did not read: \(error, privacy: .public)")
+            throw error
+        }
     }
 
     /// Remove the record, its audio and any copy laid out for sharing (the shared WAV is a hard
     /// link, which would otherwise keep the audio on disk).
     func delete(_ loop: SavedLoop) {
-        try? FileManager.default.removeItem(at: url(of: loop))
-        try? FileManager.default.removeItem(at: shareFolder(for: loop))
+        removeIfPresent(url(of: loop))
+        removeIfPresent(shareFolder(for: loop))
         shared[loop.id] = nil
         context.delete(loop)
-        try? context.save()
+        do {
+            try context.save()
+        } catch {
+            Log.library.error("Deleting saved loop \(loop.id, privacy: .public) failed: \(error, privacy: .public)")
+        }
+    }
+
+    /// Remove a file or folder, logging any failure but a missing item.
+    private func removeIfPresent(_ url: URL) {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            Log.library.error("Could not remove \(url.lastPathComponent, privacy: .public): \(error, privacy: .public)")
+        }
     }
 
     /// What the share sheet sends for `loop`: its audio and, when it has them, its labels, under
@@ -122,19 +177,30 @@ final class LoopLibrary {
         let folder = shareFolder(for: loop)
         let audio = folder.appendingPathComponent("\(name).wav")
         if !manager.fileExists(atPath: audio.path) {
-            try? manager.removeItem(at: folder)
-            try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            if (try? manager.linkItem(at: url(of: loop), to: audio)) == nil {
-                try? manager.copyItem(at: url(of: loop), to: audio)
+            removeIfPresent(folder)
+            do {
+                try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                // A hard link costs no space; a copy is the fallback where linking is refused.
+                do {
+                    try manager.linkItem(at: url(of: loop), to: audio)
+                } catch {
+                    try manager.copyItem(at: url(of: loop), to: audio)
+                }
+            } catch {
+                Log.library.error("Could not lay out the audio for sharing: \(error, privacy: .public)")
             }
         }
         var files = [audio]
-        if let data = loop.labels,
-            let labels = try? JSONDecoder().decode(LoopLabels.self, from: data),
-            let json = try? labels.json(named: name)
-        {
-            let url = folder.appendingPathComponent("\(name).json")
-            if (try? json.write(to: url)) != nil { files.append(url) }
+        if let data = loop.labels {
+            do {
+                let json = try JSONDecoder().decode(LoopLabels.self, from: data).json(named: name)
+                let url = folder.appendingPathComponent("\(name).json")
+                try json.write(to: url)
+                files.append(url)
+            } catch {
+                // The audio is still worth sharing on its own.
+                Log.library.error("Could not write the labels for sharing: \(error, privacy: .public)")
+            }
         }
         shared[loop.id] = (name, loop.labels, files)
         return files
@@ -146,8 +212,14 @@ final class LoopLibrary {
             .appendingPathComponent(loop.id.uuidString, isDirectory: true)
     }
 
-    func commit() {
-        try? context.save()
+    /// Save changes made to records since the last save. Logged as well as thrown.
+    func commit() throws {
+        do {
+            try context.save()
+        } catch {
+            Log.library.error("Saving changes to the store failed: \(error, privacy: .public)")
+            throw error
+        }
     }
 }
 

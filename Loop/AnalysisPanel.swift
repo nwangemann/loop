@@ -4,8 +4,8 @@ import SwiftUI
 /// Key, tempo and chords of the loop, with the chord sounding now picked out.
 struct AnalysisPanel: View {
     let model: RecorderModel
-    /// Index of the chord under the playhead, from the ring.
-    let sounding: Int?
+    /// The chord under the playhead; only the chord row reads it.
+    let playhead: Playhead
     /// Whether the key's details are shown under the summary.
     @State private var showsKey = false
     /// Index of the chord whose sheet is open.
@@ -180,48 +180,7 @@ struct AnalysisPanel: View {
     }
 
     private func chords(_ analysis: LoopAnalysis) -> some View {
-        HStack(spacing: 6) {
-            ForEach(Array((analysis.chords ?? []).enumerated()), id: \.element.id) { index, chord in
-                let isSounding = index == sounding
-                let numeral = analysis.numeral(at: chord.start)
-                let explained = analysis.explanation(forChord: index) != nil
-                Button { shown = index } label: {
-                    VStack(spacing: 4) {
-                        Text(chord.name)
-                            .font(.headline)
-                            // A chord the player set is underlined.
-                            .underline(chord.userSet == true)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        Text(numeral ?? " ")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(
-                        isSounding ? Color.accentColor.opacity(0.9) : Color.primary.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 10))
-                    // A chord from outside the key has a card: a dot invites the tap.
-                    .overlay(alignment: .topTrailing) {
-                        if explained {
-                            Circle().fill(isSounding ? Color.white : Color.accentColor).frame(width: 7, height: 7).padding(6)
-                        }
-                    }
-                    .contentShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(chord.name), \(numeral ?? "")")
-                .accessibilityHint(
-                    explained
-                        ? "Explains this chord from outside the key, and lets you change it"
-                        : "Shows this chord's numeral, and lets you change it")
-                .accessibilityIdentifier("chord-\(index)")
-            }
-        }
-        // Four chips share a row, so their names stop growing where they would no longer fit.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("chords")
+        ChordRow(analysis: analysis, playhead: playhead) { shown = $0 }
     }
 
     private func controls(_ analysis: LoopAnalysis) -> some View {
@@ -264,5 +223,58 @@ struct AnalysisPanel: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("analysis-time")
         }
+    }
+}
+
+/// The loop's chords as a row of chips, the sounding one filled. A tap opens the chord's sheet.
+/// Its own view, so that only it redraws when the sounding chord changes.
+private struct ChordRow: View {
+    let analysis: LoopAnalysis
+    let playhead: Playhead
+    let open: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(Array((analysis.chords ?? []).enumerated()), id: \.element.id) { index, chord in
+                let isSounding = index == playhead.sounding
+                let numeral = analysis.numeral(at: chord.start)
+                let explained = analysis.explanation(forChord: index) != nil
+                Button { open(index) } label: {
+                    VStack(spacing: 4) {
+                        Text(chord.name)
+                            .font(.headline)
+                            // A chord the player set is underlined.
+                            .underline(chord.userSet == true)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        Text(numeral ?? " ")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(
+                        isSounding ? Color.accentColor.opacity(0.9) : Color.primary.opacity(0.08),
+                        in: RoundedRectangle(cornerRadius: 10))
+                    // A chord from outside the key has a card: a dot invites the tap.
+                    .overlay(alignment: .topTrailing) {
+                        if explained {
+                            Circle().fill(isSounding ? Color.white : Color.accentColor).frame(width: 7, height: 7).padding(6)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(chord.name), \(numeral ?? "")")
+                .accessibilityHint(
+                    explained
+                        ? "Explains this chord from outside the key, and lets you change it"
+                        : "Shows this chord's numeral, and lets you change it")
+                .accessibilityIdentifier("chord-\(index)")
+            }
+        }
+        // Four chips share a row, so their names stop growing where they would no longer fit.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chords")
     }
 }

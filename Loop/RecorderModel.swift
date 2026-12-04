@@ -37,6 +37,9 @@ final class RecorderModel {
     private(set) var savedLoop: SavedLoop?
     /// Saved loops; nil when the store could not be opened.
     let library: LoopLibrary?
+    /// A problem worth saying that does not stop the loop, such as a save that failed. Shown in
+    /// place of the prompt until the next tap.
+    private(set) var notice: String?
 
     let usesDemoInput: Bool
     private let engine: LoopEngine
@@ -62,7 +65,7 @@ final class RecorderModel {
         demoBars: Int = UserDefaults.standard.integer(forKey: "demoBars"),
         demoProgression: DemoSource.Progression =
             UserDefaults.standard.string(forKey: "demoProgression").flatMap { DemoSource.Progression(rawValue: $0) } ?? .pop,
-        library: LoopLibrary? = try? LoopLibrary()
+        library: LoopLibrary? = LoopLibrary.open()
     ) {
         self.usesDemoInput = usesDemoInput
         self.library = library
@@ -74,24 +77,36 @@ final class RecorderModel {
     func prepare() async {
         do {
             try await engine.prepare()
-            if analyzer == nil {
+        } catch LoopEngine.Failure.microphoneDenied {
+            Log.audio.notice("Microphone permission denied")
+            phase = .failed("Loop needs the microphone. Allow it in Settings, then come back.")
+            return
+        } catch {
+            Log.audio.error("Audio engine did not start: \(error, privacy: .public)")
+            phase = .failed("The audio could not start. Close other audio apps and try again.")
+            return
+        }
+        if analyzer == nil {
+            do {
                 let analyzer = try LoopAnalyzer()
                 self.analyzer = analyzer
-                keyNames = (try? await analyzer.keyNames()) ?? []
+                keyNames = try await analyzer.keyNames()
+            } catch {
+                // Without the script nothing can be read; the app is broken, not the audio.
+                Log.analysis.fault("Analysis script did not load: \(error, privacy: .public)")
+                phase = .failed("The analysis could not start. Reinstall Loop if this persists.")
+                return
             }
-            if !prepared {
-                prepared = true
-                watchBreaks()
-            }
-        } catch LoopEngine.Failure.microphoneDenied {
-            phase = .failed("Loop needs the microphone. Allow it in Settings, then come back.")
-        } catch {
-            phase = .failed("The audio could not start. Close other audio apps and try again.")
+        }
+        if !prepared {
+            prepared = true
+            watchBreaks()
         }
     }
 
     /// The main button.
     func tap() {
+        notice = nil
         switch phase {
         case .idle:
             recordingStart = engine.now()
@@ -113,6 +128,7 @@ final class RecorderModel {
         loop = nil
         savedLoop = nil
         analysisMilliseconds = nil
+        notice = nil
         phase = .idle
     }
 
@@ -122,6 +138,7 @@ final class RecorderModel {
             start(loop)
             analyse(loop)
         } catch {
+            Log.audio.notice("No loop between the taps: \(error, privacy: .public)")
             phase = .failed("That loop was too short to hear. Tap to try again.")
         }
     }
@@ -223,16 +240,25 @@ final class RecorderModel {
             guard phase == .looping, self.generation == generation else { return }
             analysis = result
             if beats == nil { readings = result.tempoCandidates }
-            if let savedLoop {
+            if let savedLoop, let library {
                 savedLoop.update(from: result, corrections: corrections)
-                library?.commit()
+                do {
+                    try library.commit()
+                } catch {
+                    notice = "Your latest changes to this loop could not be saved."
+                }
             }
             if let key = result.keys?.first {
-                let names = (try? await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))) ?? []
-                if self.generation == generation { chordNames = names }
+                do {
+                    let names = try await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))
+                    if self.generation == generation { chordNames = names }
+                } catch {
+                    Log.analysis.error("Chord names failed for \(key.name, privacy: .public): \(error, privacy: .public)")
+                }
             }
         } catch {
             guard self.generation == generation else { return }
+            Log.analysis.error("Analysis failed: \(error, privacy: .public)")
             phase = .failed("The loop could not be analysed. Tap to try again.")
         }
     }
@@ -242,14 +268,23 @@ final class RecorderModel {
         guard savedLoop == nil, let loop, let analysis, let library else { return }
         do {
             savedLoop = try library.save(loop, analysis: analysis, corrections: corrections)
+            notice = nil
         } catch {
-            phase = .failed("The loop could not be saved. Tap to try again.")
+            // The loop plays on: the player can try Save again.
+            notice = "The loop could not be saved. Try again."
         }
     }
 
     /// Play a saved loop in place of whatever plays, and read it as it was last read.
     func open(_ saved: SavedLoop) {
-        guard let library, let audio = try? library.audio(of: saved) else { return }
+        guard let library else { return }
+        let audio: Audio
+        do {
+            audio = try library.audio(of: saved)
+        } catch {
+            notice = "That loop's audio could not be read."
+            return
+        }
         clear()
         corrections = saved.savedCorrections
         savedLoop = saved
@@ -280,6 +315,7 @@ final class RecorderModel {
         do {
             try engine.resume()
         } catch {
+            Log.audio.error("Audio engine did not restart: \(error, privacy: .public)")
             phase = .failed("The audio could not start. Close other audio apps and try again.")
         }
     }

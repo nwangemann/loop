@@ -5,9 +5,7 @@ struct RecorderView: View {
     @State private var model = RecorderModel()
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsLoops = false
-    /// Index of the chord under the playhead. The ring works it out every frame; the chord row
-    /// redraws only when it changes.
-    @State private var sounding: Int?
+    @State private var playhead = Playhead()
 
     var body: some View {
         // Fills the screen at ordinary text sizes, and scrolls when large text no longer fits.
@@ -16,9 +14,9 @@ struct RecorderView: View {
                 VStack(spacing: 0) {
                     header
                     Spacer(minLength: 16)
-                    LoopButton(model: model, sounding: $sounding)
+                    LoopButton(model: model, playhead: playhead)
                     Spacer(minLength: 16)
-                    AnalysisPanel(model: model, sounding: sounding)
+                    AnalysisPanel(model: model, playhead: playhead)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
@@ -96,11 +94,20 @@ struct RecorderView: View {
     }
 }
 
+/// The chord under the playhead. The ring works it out every frame and sets it only when it
+/// changes; only the views that read it redraw then (the chord row and the button's VoiceOver
+/// value), not the panel around them, whose menus would be rebuilt while open.
+@MainActor
+@Observable
+final class Playhead {
+    var sounding: Int?
+}
+
 /// The one control: tap to start a loop, tap to close it, tap to clear it.
 private struct LoopButton: View {
     let model: RecorderModel
-    /// Index of the chord under the playhead, kept up to date while a loop plays.
-    @Binding var sounding: Int?
+    /// The ring keeps it up to date while a loop plays.
+    let playhead: Playhead
 
     var body: some View {
         VStack(spacing: 20) {
@@ -115,7 +122,7 @@ private struct LoopButton: View {
                                 let chords = model.analysis?.chords ?? []
                                 LoopRing(chords: chords, length: model.loopLength, position: position)
                                     .onChange(of: RingLayout.sounding(chords: chords, at: position), initial: true) {
-                                        _, index in sounding = index
+                                        _, index in playhead.sounding = index
                                     }
                             }
                         } else {
@@ -162,7 +169,7 @@ private struct LoopButton: View {
 
     /// Name of the chord under the playhead, for VoiceOver and the UI tests.
     private var soundingName: String {
-        guard model.phase == .looping, let sounding, let chords = model.analysis?.chords,
+        guard model.phase == .looping, let sounding = playhead.sounding, let chords = model.analysis?.chords,
             chords.indices.contains(sounding)
         else { return "" }
         return chords[sounding].name
@@ -177,7 +184,8 @@ private struct LoopButton: View {
     }
 
     private var prompt: String {
-        switch model.phase {
+        if let notice = model.notice { return notice }
+        return switch model.phase {
         case .idle: "Tap on the first beat to start a loop"
         case .recording: "Tap on the first beat again to close it"
         case .looping: "Looping. Tap to clear"
