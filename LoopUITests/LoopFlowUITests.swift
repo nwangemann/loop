@@ -77,6 +77,24 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("tempo"), toRead: "90 BPM")
     }
 
+    /// A chord from outside the key opens a teaching card; a chord in the key has none.
+    func testABorrowedChordHasATeachingCard() throws {
+        recordDemoLoop(arguments: ["-demoProgression", "borrowed"])
+        let borrowed = element("chord-2")
+        XCTAssertTrue(borrowed.waitForExistence(timeout: 5))
+        borrowed.tap()
+        expect(element("explanation-title"), toRead: "iv borrowed from C minor")
+        expect(element("card-title"), toRead: "Borrowing a chord from the parallel key")
+
+        let sheet = element("chord-sheet")
+        sheet.swipeDown(velocity: .fast)
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+
+        element("chord-0").tap()
+        XCTAssertTrue(element("explanation-title").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("card-title").exists)
+    }
+
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
     /// length, so the time between the two taps does not matter).
     private func recordDemoLoop(bars: Int = 4, arguments: [String] = []) {

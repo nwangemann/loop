@@ -124,6 +124,8 @@ private struct AnalysisPanel: View {
     let model: RecorderModel
     /// Whether the key's rival is shown under the summary.
     @State private var showsRival = false
+    /// Index of the chord whose sheet is open.
+    @State private var shown: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -148,6 +150,13 @@ private struct AnalysisPanel: View {
         .padding(16)
         .frame(maxWidth: .infinity)
         .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .sheet(isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
+            if let analysis = model.analysis, let shown, shown < (analysis.chords?.count ?? 0) {
+                ChordSheet(analysis: analysis, index: shown)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+        .onChange(of: model.analysis) { shown = nil }
     }
 
     private func summary(_ analysis: LoopAnalysis) -> some View {
@@ -175,6 +184,12 @@ private struct AnalysisPanel: View {
                 Text("Could also be \(rival)")
                     .font(.footnote)
                     .accessibilityIdentifier("key-rival")
+                if let text = analysis.keyExplanation?.text {
+                    Text(text)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("key-text")
+                }
             }
         }
         .onChange(of: analysis) { showsRival = false }
@@ -230,21 +245,32 @@ private struct AnalysisPanel: View {
                 ForEach(Array((analysis.chords ?? []).enumerated()), id: \.element.id) { index, chord in
                     let sounding = position >= chord.start && position < chord.end
                     let numeral = analysis.numeral(at: chord.start)
-                    VStack(spacing: 4) {
-                        Text(chord.name)
-                            .font(.headline)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                        Text(numeral ?? " ")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    let explained = analysis.explanation(forChord: index) != nil
+                    Button { shown = index } label: {
+                        VStack(spacing: 4) {
+                            Text(chord.name)
+                                .font(.headline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                            Text(numeral ?? " ")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                        .background(
+                            sounding ? Color.accentColor.opacity(0.9) : .white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 10))
+                        // A chord from outside the key has a card: a dot invites the tap.
+                        .overlay(alignment: .topTrailing) {
+                            if explained {
+                                Circle().fill(sounding ? Color.white : Color.accentColor).frame(width: 7, height: 7).padding(6)
+                            }
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 10))
                     }
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(
-                        sounding ? Color.accentColor.opacity(0.9) : .white.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 10))
-                    .accessibilityElement(children: .ignore)
+                    .buttonStyle(.plain)
                     .accessibilityLabel("\(chord.name), \(numeral ?? "")")
+                    .accessibilityHint(explained ? "Explains this chord, from outside the key" : "Explains this chord")
                     .accessibilityIdentifier("chord-\(index)")
                 }
             }

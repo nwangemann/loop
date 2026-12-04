@@ -22,6 +22,10 @@ Measured in soundscape on 900 loops cut from solo-guitar recordings and degraded
 
 Not yet measured: recordings from a real phone in a real room, and instruments other than guitar.
 
+## Teaching cards
+
+Tap a chord to see what it is doing in the key. A chord from outside the key (borrowed from the parallel minor, a secondary dominant, a chromatic or modal chord) is marked with a dot and opens soundscape's explanation of it, with a short lesson and an example progression. Chords that belong to the key have no card yet: the sheet just says so.
+
 ## Build and run
 
 Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.xcodeproj` and run the `Loop` scheme, or:
@@ -31,7 +35,7 @@ Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.
 ./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
 ```
 
-To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars.
+To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card.
 
 The analysis script is checked in. To rebuild it from a soundscape checkout beside this one, run `./scripts/build-core.sh` (needs Node 24).
 

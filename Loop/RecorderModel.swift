@@ -33,10 +33,13 @@ final class RecorderModel {
 
     init(
         usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput"),
-        demoBars: Int = UserDefaults.standard.integer(forKey: "demoBars")
+        demoBars: Int = UserDefaults.standard.integer(forKey: "demoBars"),
+        demoProgression: DemoSource.Progression =
+            UserDefaults.standard.string(forKey: "demoProgression").flatMap { DemoSource.Progression(rawValue: $0) } ?? .pop
     ) {
         self.usesDemoInput = usesDemoInput
-        engine = LoopEngine(source: usesDemoInput ? .demo : .microphone, demoBars: demoBars)
+        engine = LoopEngine(
+            source: usesDemoInput ? .demo : .microphone, demoBars: demoBars, demoProgression: demoProgression)
     }
 
     /// Start listening as soon as the screen appears, so the first tap has audio behind it.

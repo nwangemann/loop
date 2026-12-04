@@ -42,6 +42,38 @@ import Testing
         #expect(analysis.keyCaveat == "A guess: short loops rarely settle the key")
     }
 
+    /// A chord from the parallel minor gets an explanation and its teaching card.
+    @Test func explainsABorrowedChord() async throws {
+        let rate = 48_000.0
+        let loop = Audio(samples: DemoSource.samples(seconds: 8, sampleRate: rate, progression: .borrowed), sampleRate: rate)
+        let analysis = try await LoopAnalyzer().analyze(Signal.loopFeatures(loop))
+        let key = try #require(analysis.keys?.first)
+        #expect(key.name == "C major")
+        #expect(key.lowConfidence == false)
+        #expect(analysis.chords?.map(\.name) == ["C", "F", "Fm", "C"])
+
+        let explanation = try #require(analysis.explanation(forChord: 2))
+        #expect(explanation.kind == "borrowed")
+        #expect(explanation.title == "iv borrowed from C minor")
+        #expect(explanation.chords == [2])
+        let card = try #require(explanation.card)
+        #expect(card.id == "borrowed")
+        #expect(card.title == "Borrowing a chord from the parallel key")
+        #expect(card.example.map(\.name) == ["C", "F", "Fm", "C"])
+        #expect(analysis.explanation(forChord: 0) == nil)
+    }
+
+    /// The fixture loop is all in key: soundscape explains the key only, without a card.
+    @Test func explainsOnlyTheKeyOfAnInKeyLoop() async throws {
+        let analysis = try await LoopAnalyzer().analyze(Signal.loopFeatures(fixtureLoop))
+        let explanations = try #require(analysis.explanations)
+        #expect(explanations.count == 1)
+        #expect(explanations.first?.kind == "key")
+        #expect(explanations.first?.card == nil)
+        #expect(analysis.keyExplanation != nil)
+        #expect((0..<4).allSatisfy { analysis.explanation(forChord: $0) == nil })
+    }
+
     @Test func namesATempoReading() {
         let reading = LoopAnalysis.TempoCandidate(beats: 16, bars: 4, beatsPerBar: 4, bpm: 119.6, score: 1)
         #expect(reading.label == "120 BPM · 4 bars of 4")

@@ -25,7 +25,7 @@ Runs `LoopUITests` in the iPhone 17 simulator (boots it itself; about 20 s with 
 
 Tap the loop button with `tapLoopButton()` (a coordinate tap at its centre), not `.tap()` on the element: with the ring inside the button, XCTest's own hit point for it misses, and the second tap of a recording is silently lost (the button stays on "Close loop").
 
-The tests launch with `-demoInput 1 -demoBars 4`: the demo progression, and a loop of exactly four bars however late the taps land. Find views by `accessibilityIdentifier` (`loop-button`, `tempo`, `key`, `chord-N`, `half-time`, `double-time`); the `element(_:)` helper searches every element type.
+The tests launch with `-demoInput 1 -demoBars 4`: the demo progression, and a loop of exactly four bars however late the taps land. Add `-demoProgression borrowed` (through `recordDemoLoop(arguments:)`) for C F Fm C, whose Fm has a teaching card; the default progression has none. Find views by `accessibilityIdentifier` (`loop-button`, `tempo`, `key`, `chord-N`, `chord-sheet`, `explanation-title`, `card-title`, `half-time`, `double-time`); the `element(_:)` helper searches every element type. Close the chord sheet with `swipeDown(velocity: .fast)` on `chord-sheet`.
 
 ## Rebuild the analysis script
 

@@ -54,6 +54,37 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         }
     }
 
+    /// What soundscape has to say about the loop: the key, and each chord from outside it.
+    public struct Explanation: Codable, Sendable, Equatable, Identifiable {
+        public let id: String
+        /// "key", "borrowed", "secondary", "chromatic", "mode".
+        public let kind: String
+        /// "iv borrowed from C minor".
+        public let title: String
+        public let text: String
+        /// Indexes into `chords` of every place it applies.
+        public let chords: [Int]
+        /// soundscape is not sure of it.
+        public let tentative: Bool
+        /// The longer lesson behind it, when soundscape has one.
+        public let card: Card?
+    }
+
+    /// A short lesson on one idea, with an example progression.
+    public struct Card: Codable, Sendable, Equatable {
+        public let id: String
+        public let title: String
+        public let paragraphs: [String]
+        public let caption: String
+        public let example: [ExampleChord]
+    }
+
+    public struct ExampleChord: Codable, Sendable, Equatable {
+        public let numeral: String
+        public let name: String
+        public let beats: Double
+    }
+
     public let keys: [Key]?
     public let chords: [Chord]?
     public let numerals: [Numeral]?
@@ -64,6 +95,7 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
     public let beatsPerBar: Int?
     /// Every plausible reading of the loop's length, best first.
     public let tempoCandidates: [TempoCandidate]
+    public let explanations: [Explanation]?
 
     /// Bars a loop needs before its key is worth trusting. Measured in soundscape (ADR 0026): at
     /// 8 bars the key or a close relative is found 91% of the time.
@@ -82,6 +114,16 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         }
         if keys?.first?.lowConfidence == true { return "A guess: another key fits almost as well" }
         return nil
+    }
+
+    /// What explains the chord at `index`, when it comes from outside the key.
+    public func explanation(forChord index: Int) -> Explanation? {
+        explanations?.first { $0.kind != "key" && $0.chords.contains(index) }
+    }
+
+    /// What soundscape says about the key.
+    public var keyExplanation: Explanation? {
+        explanations?.first { $0.kind == "key" }
     }
 
     /// The numeral of the chord that starts at `time`, if it has one.
