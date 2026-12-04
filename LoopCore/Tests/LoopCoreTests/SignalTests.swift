@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import LoopCore
@@ -39,6 +40,19 @@ import Testing
     @Test func audioAtTheAnalysisRateIsLeftAlone() {
         let audio = Audio(samples: [0.1, 0.2, 0.3], sampleRate: 11_025)
         #expect(Signal.downsample(audio) == audio)
+    }
+
+    /// One second of 441 Hz is a whole number of periods: wrapped, the first samples match one
+    /// period later, where the plain filter reads silence before the start.
+    @Test func downsamplingCanWrapAcrossTheEnds() {
+        let samples = (0..<44_100).map { Float(sin(2 * Double.pi * 441 * Double($0) / 44_100)) }
+        let audio = Audio(samples: samples, sampleRate: 44_100)
+        let plain = Signal.downsample(audio).samples
+        let wrapped = Signal.downsample(audio, wrap: true).samples
+        #expect(wrapped.count == plain.count)
+        #expect(abs(wrapped[0] - wrapped[25]) < 5e-4)
+        #expect(abs(plain[0] - plain[25]) > 0.01)
+        #expect(abs(wrapped[plain.count / 2] - plain[plain.count / 2]) < 1e-6)
     }
 
     @Test func silenceGivesAFlatEnvelope() {

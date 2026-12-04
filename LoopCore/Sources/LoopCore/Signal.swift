@@ -48,21 +48,25 @@ public enum Signal {
     /// The loop is analysed as the middle of this many copies played end to end.
     public static let loopCopies = 3
 
-    /// The features of a loop: tile it, bring it down to the analysis rate once, then take the
+    /// The features of a loop: bring one copy down to the analysis rate (the filter wrapping
+    /// across the seam, as it would between copies), tile it, then take the
     /// chromagram and the onset envelope.
     public static func loopFeatures(_ loop: Audio) -> LoopFeatures {
+        let copy = downsample(loop, wrap: true)
         var tiled: [Float] = []
-        tiled.reserveCapacity(loopCopies * loop.samples.count)
-        for _ in 0..<loopCopies { tiled.append(contentsOf: loop.samples) }
-        let low = downsample(Audio(samples: tiled, sampleRate: loop.sampleRate))
+        tiled.reserveCapacity(loopCopies * copy.samples.count)
+        for _ in 0..<loopCopies { tiled.append(contentsOf: copy.samples) }
+        let low = Audio(samples: tiled, sampleRate: copy.sampleRate)
         return LoopFeatures(length: loop.duration, chroma: chromagram(low), onsets: onsetEnvelope(low))
     }
 
     // MARK: Downsampling
 
     /// Downsample by the smallest whole factor that brings the rate to `maxRate` or below, after
-    /// a Blackman-windowed sinc low-pass. Audio already slow enough is returned unchanged.
-    public static func downsample(_ audio: Audio, maxRate: Double = analysisMaxRate) -> Audio {
+    /// a Blackman-windowed sinc low-pass. Audio already slow enough is returned unchanged. With
+    /// `wrap`, the audio is one period of a repeating signal and the filter reads past each end
+    /// into the other; otherwise it reads silence there.
+    public static func downsample(_ audio: Audio, maxRate: Double = analysisMaxRate, wrap: Bool = false) -> Audio {
         let whole = max(1, Int((audio.sampleRate / maxRate).rounded(.up)))
         if whole == 1 { return audio }
         let taps = lowPassTaps(cutoff: 0.45 / Double(whole), length: 16 * whole + 1)
@@ -70,10 +74,18 @@ public enum Signal {
         let count = audio.samples.count / whole
         guard count > 0 else { return Audio(samples: [], sampleRate: audio.sampleRate / Double(whole)) }
 
-        // Zeros either side, so the filter reads silence beyond the ends.
-        var padded = [Double](repeating: 0, count: audio.samples.count + 2 * half)
+        // Zeros either side, so the filter reads silence beyond the ends; or, wrapping, the
+        // samples from the other end.
+        let n = audio.samples.count
+        var padded = [Double](repeating: 0, count: n + 2 * half)
         padded.withUnsafeMutableBufferPointer { destination in
-            vDSP_vspdp(audio.samples, 1, destination.baseAddress! + half, 1, vDSP_Length(audio.samples.count))
+            vDSP_vspdp(audio.samples, 1, destination.baseAddress! + half, 1, vDSP_Length(n))
+        }
+        if wrap {
+            for k in 0..<half {
+                padded[half - 1 - k] = Double(audio.samples[((n - 1 - k) % n + n) % n])
+                padded[half + n + k] = Double(audio.samples[k % n])
+            }
         }
         var filtered = [Double](repeating: 0, count: count)
         vDSP_desampD(padded, vDSP_Stride(whole), taps, &filtered, vDSP_Length(count), vDSP_Length(taps.count))

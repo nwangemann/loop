@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Faster features: the loop is downsampled once and then tiled, not tiled and then downsampled (the filter wraps across the seam, so the result is the same, matched to soundscape `loopFeatures`). 35 ms → 25 ms for a 16-second loop on an M1 Pro (optimised build).
+
 - Three-bar loops: the analysis (soundscape `5f14956`) reads loops of 3 bars, so C G Am in three bars of 4 reads as 3 bars at the tempo played instead of 4 bars of 3. On soundscape's loop evaluation (GuitarSet, phone condition) 3-bar loops' bar lines go from 31% to 87% right; 2 and 4-bar loops lose a few points. A four-bar loop's tempo menu now offers "90 BPM · 3 bars of 4" where it offered "4 bars of 3".
 
 - The Save button's label style applies the system styles instead of calling their `makeBody`, which read the environment outside a view and logged a SwiftUI runtime warning on every loop.
