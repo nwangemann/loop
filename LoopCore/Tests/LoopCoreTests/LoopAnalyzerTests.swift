@@ -42,6 +42,21 @@ import Testing
         #expect(analysis.keyCaveat == "A guess: short loops rarely settle the key")
     }
 
+    @Test func namesATempoReading() {
+        let reading = LoopAnalysis.TempoCandidate(beats: 16, bars: 4, beatsPerBar: 4, bpm: 119.6, score: 1)
+        #expect(reading.label == "120 BPM · 4 bars of 4")
+        let single = LoopAnalysis.TempoCandidate(beats: 3, bars: 1, beatsPerBar: 3, bpm: 90, score: 1)
+        #expect(single.label == "90 BPM · 1 bar of 3")
+    }
+
+    @Test func listsTheFixtureLoopsReadingsBestFirst() async throws {
+        let analysis = try await LoopAnalyzer().analyze(Signal.loopFeatures(fixtureLoop))
+        let labels = analysis.tempoCandidates.prefix(4).map(\.label)
+        #expect(Array(labels.prefix(2)) == ["120 BPM · 4 bars of 4", "60 BPM · 2 bars of 4"])
+        // These two score almost the same; their order is not part of the contract.
+        #expect(Set(labels.dropFirst(2)) == ["180 BPM · 8 bars of 3", "90 BPM · 4 bars of 3"])
+    }
+
     @Test func takesTheBeatCountFromThePlayer() async throws {
         let analyzer = try LoopAnalyzer()
         let analysis = try await analyzer.analyze(Signal.loopFeatures(fixtureLoop), beats: 8)

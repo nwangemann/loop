@@ -162,9 +162,7 @@ private struct AnalysisPanel: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Tempo").font(.caption).foregroundStyle(.secondary)
-                    Text(analysis.tempo.map { "\(Int($0.rounded())) BPM" } ?? "—")
-                        .font(.title3.weight(.semibold).monospacedDigit())
-                        .accessibilityIdentifier("tempo")
+                    tempo(analysis)
                 }
             }
             if let caveat = analysis.keyCaveat {
@@ -180,6 +178,34 @@ private struct AnalysisPanel: View {
             }
         }
         .onChange(of: analysis) { showsRival = false }
+    }
+
+    /// The tempo. When the loop has other readings, a menu of them, the current one ticked.
+    @ViewBuilder private func tempo(_ analysis: LoopAnalysis) -> some View {
+        let text = Text(analysis.tempo.map { "\(Int($0.rounded())) BPM" } ?? "—")
+            .font(.title3.weight(.semibold).monospacedDigit())
+            .accessibilityIdentifier("tempo")
+        if model.readings.count >= 2 {
+            Menu {
+                ForEach(model.readings.prefix(4), id: \.label) { reading in
+                    Button { model.choose(reading) } label: {
+                        if model.isCurrent(reading) {
+                            Label(reading.label, systemImage: "checkmark")
+                        } else {
+                            Text(reading.label)
+                        }
+                    }
+                }
+            } label: {
+                text
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .disabled(model.isAnalysing)
+            .accessibilityIdentifier("tempo-menu")
+        } else {
+            text
+        }
     }
 
     /// The key's name. When another key fits too, a tap shows it.

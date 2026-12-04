@@ -47,6 +47,11 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         public let beatsPerBar: Int
         public let bpm: Double
         public let score: Double
+
+        /// "120 BPM · 4 bars of 4", for a menu of readings.
+        public var label: String {
+            "\(Int(bpm.rounded())) BPM · \(bars) \(bars == 1 ? "bar" : "bars") of \(beatsPerBar)"
+        }
     }
 
     public let keys: [Key]?

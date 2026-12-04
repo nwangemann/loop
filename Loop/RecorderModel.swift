@@ -17,6 +17,9 @@ final class RecorderModel {
     private(set) var phase: Phase = .idle
     private(set) var analysis: LoopAnalysis?
     private(set) var isAnalysing = false
+    /// Every reading of the loop's length, best first. soundscape lists them only when it chooses
+    /// the beat count itself, so these come from the first analysis and stay when one is chosen.
+    private(set) var readings: [LoopAnalysis.TempoCandidate] = []
     /// Length of the loop in seconds.
     private(set) var loopLength = 0.0
     /// How long the last analysis took, in milliseconds.
@@ -64,6 +67,7 @@ final class RecorderModel {
     func clear() {
         engine.stop()
         analysis = nil
+        readings = []
         features = nil
         analysisMilliseconds = nil
         phase = .idle
@@ -88,7 +92,7 @@ final class RecorderModel {
             let started = clock.now
             let features = await Task.detached(priority: .userInitiated) { Signal.loopFeatures(loop) }.value
             self.features = features
-            await runAnalysis(beats: nil)
+            await runAnalysis(beats: nil, beatsPerBar: nil)
             let elapsed = clock.now - started
             analysisMilliseconds = Int(elapsed / .milliseconds(1))
         }
@@ -99,17 +103,29 @@ final class RecorderModel {
         guard let beats = analysis?.beats?.count else { return }
         let scaled = Int((Double(beats) * factor).rounded())
         guard scaled >= 1, scaled <= 128, Double(scaled) == Double(beats) * factor else { return }
-        Task { await runAnalysis(beats: scaled) }
+        let beatsPerBar = analysis?.beatsPerBar
+        Task { await runAnalysis(beats: scaled, beatsPerBar: beatsPerBar) }
     }
 
-    private func runAnalysis(beats: Int?) async {
+    /// Read the loop as one of its other readings.
+    func choose(_ reading: LoopAnalysis.TempoCandidate) {
+        Task { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
+    }
+
+    /// Whether the loop is being read as `reading` now.
+    func isCurrent(_ reading: LoopAnalysis.TempoCandidate) -> Bool {
+        analysis?.beats?.count == reading.beats && analysis?.beatsPerBar == reading.beatsPerBar
+    }
+
+    private func runAnalysis(beats: Int?, beatsPerBar: Int?) async {
         guard let features, let analyzer, phase == .looping else { return }
         isAnalysing = true
         defer { isAnalysing = false }
         do {
-            let result = try await analyzer.analyze(features, beats: beats, beatsPerBar: beats == nil ? nil : analysis?.beatsPerBar)
+            let result = try await analyzer.analyze(features, beats: beats, beatsPerBar: beatsPerBar)
             guard phase == .looping else { return }
             analysis = result
+            if beats == nil { readings = result.tempoCandidates }
         } catch {
             phase = .failed("The loop could not be analysed. Tap to try again.")
         }

@@ -60,6 +60,23 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertTrue(element("key-rival").waitForNonExistence(timeout: 3))
     }
 
+    /// The tempo opens a menu of the loop's other readings; choosing one reads the loop that way.
+    func testChoosingATempoReading() throws {
+        recordDemoLoop()
+        let menu = element("tempo-menu")
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+
+        menu.tap()
+        let sixty = app.buttons["60 BPM · 2 bars of 4"]
+        XCTAssertTrue(sixty.waitForExistence(timeout: 3))
+        sixty.tap()
+        expect(element("tempo"), toRead: "60 BPM")
+
+        menu.tap()
+        app.buttons["90 BPM · 4 bars of 3"].tap()
+        expect(element("tempo"), toRead: "90 BPM")
+    }
+
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
     /// length, so the time between the two taps does not matter).
     private func recordDemoLoop(bars: Int = 4, arguments: [String] = []) {

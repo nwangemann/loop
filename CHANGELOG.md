@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tempo readings: tapping the tempo opens a menu of the loop's four best readings, such as "60 BPM · 2 bars of 4" or "90 BPM · 4 bars of 3", with the current one ticked. Choosing one re-reads the chords and numerals on that grid.
 - Key as a suggestion: on loops under 8 bars, or when soundscape rates the key low-confidence, the key is greyed with a short reason, and a tap shows the key that fits almost as well ("Could also be A minor (the relative minor, with the same notes)"). The analysis bundle grows to 67 KB with the rival, the confidence flag and soundscape's explanations.
 - Loop ring: the main button shows the loop as a circle of its chords, with the sounding one lit and a playhead that follows the audio engine's sample position instead of the wall clock. VoiceOver reads the sounding chord as the button's value.
 - UI tests (`LoopUITests`, run with `scripts/ui-test.sh`) record a demo loop and check its tempo, key and chords, half and double time, and clearing it. `-demoBars N` fixes the demo loop's length; each chord chip has its own accessibility element.
