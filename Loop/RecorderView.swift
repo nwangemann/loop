@@ -198,11 +198,13 @@ private struct LoopButton: View {
 private struct SavedLabelStyle: LabelStyle {
     let iconOnly: Bool
 
+    /// The system styles are applied to the label, not called: their `makeBody` reads the
+    /// environment, which only works once the style is installed on a view.
     func makeBody(configuration: Configuration) -> some View {
         if iconOnly {
-            IconOnlyLabelStyle().makeBody(configuration: configuration)
+            Label(configuration).labelStyle(.iconOnly)
         } else {
-            TitleAndIconLabelStyle().makeBody(configuration: configuration)
+            Label(configuration).labelStyle(.titleAndIcon)
         }
     }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Save button's label style applies the system styles instead of calling their `makeBody`, which read the environment outside a view and logged a SwiftUI runtime warning on every loop.
+
 - Bluetooth headphones and media services resets: the loop plays on Bluetooth (A2DP) headphones while the phone's own microphone listens; the hands-free profile is not used, because its microphone is telephone quality. When the system's audio server restarts, the app builds a new audio engine and player, sets the session up again and plays the loop from its start; a recording in progress is dropped, as in any break. Debug builds take the Darwin notification `app.loop.Loop.resetMediaServices` as a reset, so a test can produce one.
 
 - Renaming saved loops: swipe a row of Loops to the right, or long-press it, and choose Rename. The name heads the row (the key stays beside the chords) and names the shared files; an empty name goes back to the key. `LoopName` in `LoopCore` cleans names and builds the share name. Loops saved before this update keep working.
