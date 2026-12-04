@@ -65,6 +65,9 @@ final class LoopLibrary {
     let container: ModelContainer
     let folder: URL
     var context: ModelContext { container.mainContext }
+    /// The files last laid out for sharing each loop, with the name and labels they were made
+    /// from. Views ask for them on every render; this keeps that free of file work.
+    private var shared: [UUID: (name: String, labels: Data?, files: [URL])] = [:]
 
     /// `inMemory` (`-inMemoryStore 1`) gives an empty store and a scratch folder, for UI tests.
     init(inMemory: Bool = UserDefaults.standard.bool(forKey: "inMemoryStore")) throws {
@@ -97,23 +100,26 @@ final class LoopLibrary {
         try LoopFile.read(url(of: loop))
     }
 
-    /// Remove the record and its audio.
+    /// Remove the record, its audio and any copy laid out for sharing (the shared WAV is a hard
+    /// link, which would otherwise keep the audio on disk).
     func delete(_ loop: SavedLoop) {
         try? FileManager.default.removeItem(at: url(of: loop))
+        try? FileManager.default.removeItem(at: shareFolder(for: loop))
+        shared[loop.id] = nil
         context.delete(loop)
         try? context.save()
     }
 
     /// What the share sheet sends for `loop`: its audio and, when it has them, its labels, under
     /// its share name, in a temporary folder of its own. The audio is linked, not copied, and is
-    /// only made again when the name changes; the labels are rewritten each time. Nothing is sent
-    /// by the app: the system's sheet sends them where the player chooses (ADR 0004).
+    /// only made again when the name changes; the labels are written again only when they change.
+    /// Nothing is sent by the app: the system's sheet sends them where the player chooses
+    /// (ADR 0004).
     func shareFiles(for loop: SavedLoop) -> [URL] {
-        let manager = FileManager.default
-        let folder = manager.temporaryDirectory
-            .appendingPathComponent("Share", isDirectory: true)
-            .appendingPathComponent(loop.id.uuidString, isDirectory: true)
         let name = loop.shareName
+        if let last = shared[loop.id], last.name == name, last.labels == loop.labels { return last.files }
+        let manager = FileManager.default
+        let folder = shareFolder(for: loop)
         let audio = folder.appendingPathComponent("\(name).wav")
         if !manager.fileExists(atPath: audio.path) {
             try? manager.removeItem(at: folder)
@@ -130,7 +136,14 @@ final class LoopLibrary {
             let url = folder.appendingPathComponent("\(name).json")
             if (try? json.write(to: url)) != nil { files.append(url) }
         }
+        shared[loop.id] = (name, loop.labels, files)
         return files
+    }
+
+    private func shareFolder(for loop: SavedLoop) -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("Share", isDirectory: true)
+            .appendingPathComponent(loop.id.uuidString, isDirectory: true)
     }
 
     func commit() {

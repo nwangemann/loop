@@ -119,7 +119,7 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
     /// The analysis as soundscape's ground truth, for sharing beside the loop's audio.
     public let truth: LoopLabels?
 
-    /// Bars a loop needs before its key is worth trusting. Measured in soundscape (ADR 0026): at
+    /// Bars a loop needs before its key is worth trusting. Measured in soundscape (its ADR 0026, not one of this repository's): at
     /// 8 bars the key or a close relative is found 91% of the time.
     public static let barsThatSettleTheKey = 8
 

@@ -17,7 +17,8 @@ final class RecorderModel {
 
     private(set) var phase: Phase = .idle
     private(set) var analysis: LoopAnalysis?
-    private(set) var isAnalysing = false
+    /// Work on the loop's features or theory is under way; the controls that start more wait.
+    var isAnalysing: Bool { analysesInFlight > 0 }
     /// Every reading of the loop's length, best first. soundscape lists them only when it chooses
     /// the beat count itself, so these come from the first analysis and stay when one is chosen.
     private(set) var readings: [LoopAnalysis.TempoCandidate] = []
@@ -43,8 +44,11 @@ final class RecorderModel {
     private var features: LoopFeatures?
     /// The loop that is playing, to save.
     private var loop: Audio?
-    /// Counts the loops started, so the features of one replaced meanwhile are dropped.
+    /// Counts the loops started and cleared, so work on a loop that has since been replaced is
+    /// dropped instead of landing on the new one (or on its saved record).
     private var generation = 0
+    /// Analyses started and not yet finished, for `isAnalysing`.
+    private var analysesInFlight = 0
     private var recordingStart = 0.0
     /// Audio has started at least once; breaks before that are ignored.
     private var prepared = false
@@ -101,6 +105,7 @@ final class RecorderModel {
 
     func clear() {
         engine.stop()
+        generation += 1
         analysis = nil
         readings = []
         corrections = Corrections()
@@ -132,9 +137,10 @@ final class RecorderModel {
     /// Work out the loop's features, then read it: first letting the analysis choose (which lists
     /// the readings), then, when `reading` is given, as that reading.
     private func analyse(_ loop: Audio, reading: (beats: Int, beatsPerBar: Int?)? = nil) {
-        isAnalysing = true
+        analysesInFlight += 1
         let generation = generation
         Task {
+            defer { analysesInFlight -= 1 }
             let clock = ContinuousClock()
             let started = clock.now
             let features = await Task.detached(priority: .userInitiated) { Signal.loopFeatures(loop) }.value
@@ -142,6 +148,7 @@ final class RecorderModel {
             self.features = features
             await runAnalysis(beats: nil, beatsPerBar: nil)
             if let reading { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
+            guard self.generation == generation else { return }
             let elapsed = clock.now - started
             analysisMilliseconds = Int(elapsed / .milliseconds(1))
         }
@@ -205,12 +212,15 @@ final class RecorderModel {
 
     private func runAnalysis(beats: Int?, beatsPerBar: Int?) async {
         guard let features, let analyzer, phase == .looping else { return }
-        isAnalysing = true
-        defer { isAnalysing = false }
+        let generation = generation
+        analysesInFlight += 1
+        defer { analysesInFlight -= 1 }
         do {
             let result = try await analyzer.analyze(
                 features, beats: beats, beatsPerBar: beatsPerBar, corrections: corrections)
-            guard phase == .looping else { return }
+            // The loop may have been cleared or replaced while the script ran: a result for the
+            // old one must not show, nor be written to the new loop's saved record.
+            guard phase == .looping, self.generation == generation else { return }
             analysis = result
             if beats == nil { readings = result.tempoCandidates }
             if let savedLoop {
@@ -218,9 +228,11 @@ final class RecorderModel {
                 library?.commit()
             }
             if let key = result.keys?.first {
-                chordNames = (try? await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))) ?? []
+                let names = (try? await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))) ?? []
+                if self.generation == generation { chordNames = names }
             }
         } catch {
+            guard self.generation == generation else { return }
             phase = .failed("The loop could not be analysed. Tap to try again.")
         }
     }

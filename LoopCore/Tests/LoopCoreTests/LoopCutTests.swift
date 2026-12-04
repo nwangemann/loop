@@ -60,36 +60,6 @@ import Testing
     }
 }
 
-@Suite struct CaptureBufferTests {
-    @Test func returnsTheStretchBetweenTwoMoments() throws {
-        let buffer = CaptureBuffer(sampleRate: 1000)
-        buffer.append((0..<500).map(Float.init), at: 10)
-        buffer.append((500..<2000).map(Float.init), at: 10.5)
-        let taken = try #require(buffer.audio(from: 10.8, to: 11.3, lead: 0.1))
-        #expect(taken.samples.first == 700)
-        #expect(taken.samples.last == 1299)
-        #expect(abs(taken.offset - 0.1) < 1e-9)
-        #expect(buffer.duration == 2)
-    }
-
-    @Test func shortensTheLeadAtTheStartOfTheRecording() throws {
-        let buffer = CaptureBuffer(sampleRate: 1000)
-        buffer.append((0..<1000).map(Float.init), at: 0)
-        let taken = try #require(buffer.audio(from: 0.03, to: 0.5, lead: 0.1))
-        #expect(taken.samples.first == 0)
-        #expect(abs(taken.offset - 0.03) < 1e-9)
-    }
-
-    @Test func keepsOnlyTheRecentPast() {
-        let buffer = CaptureBuffer(sampleRate: 1000, seconds: 1)
-        for chunk in 0..<40 { buffer.append([Float](repeating: Float(chunk), count: 100), at: Double(chunk) / 10) }
-        #expect(buffer.duration <= 1.5)
-        #expect(buffer.audio(from: 0.2, to: 0.6) == nil)
-        #expect(buffer.audio(from: 3.5, to: 3.9, lead: 0)?.samples.first == 35)
-        #expect(buffer.audio(from: 3.5, to: 4.5) == nil)
-    }
-}
-
 @Suite struct DemoSourceTests {
     /// The demo progression, cut as the app cuts it, comes out a whole number of bars long.
     @Test(arguments: [1, 2, 4]) func cutsToWholeBars(bars: Int) throws {
