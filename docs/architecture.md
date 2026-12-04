@@ -5,7 +5,11 @@
 - `Loop/`: the app. `RecorderView` is the one screen, with `LoopRing` (the loop drawn as a circle of chords with a playhead) as its main button and `ChordSheet` (what one chord is doing, with its teaching card) opened from the chord row; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine.
 - `LoopUITests/`: UI tests that drive the app in the simulator with the demo input (see below).
 - `LoopCore/`: a Swift package with everything that is not UI. It builds and tests on the Mac.
-- `scripts/`: `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs).
+- `scripts/`: `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs), `make-icon.swift` (draws the 1024-point app icon with Core Graphics: `swift scripts/make-icon.swift Loop/Assets.xcassets/AppIcon.appiconset/icon-1024.png`).
+
+## Appearance and text size
+
+The app follows the system's light or dark appearance. Colours come from the asset catalog (`Background`, `LaunchBackground`, `AccentColor`) or are the primary colour at an opacity, so the ring, chips and panels work on both. The screen scrolls when large text no longer fits it. The ring's chord names and the chord chips stop growing at the first accessibility size, because they share fixed space; the Half time and Double time row stacks instead of breaking its words. Everything else scales freely.
 
 ## From tap to chords
 

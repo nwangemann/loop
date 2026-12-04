@@ -6,17 +6,23 @@ struct RecorderView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Spacer(minLength: 16)
-            LoopButton(model: model)
-            Spacer(minLength: 16)
-            AnalysisPanel(model: model)
+        // Fills the screen at ordinary text sizes, and scrolls when large text no longer fits.
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                    Spacer(minLength: 16)
+                    LoopButton(model: model)
+                    Spacer(minLength: 16)
+                    AnalysisPanel(model: model)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea())
+        .background(Color("Background").ignoresSafeArea())
         .task { await model.prepare() }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -41,7 +47,7 @@ struct RecorderView: View {
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(.white.opacity(0.12), in: Capsule())
+                    .background(Color.primary.opacity(0.12), in: Capsule())
                     .accessibilityIdentifier("demo-badge")
             }
         }
@@ -109,7 +115,7 @@ private struct LoopButton: View {
         case .looping:
             Image(systemName: "xmark")
                 .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(.primary)
         }
     }
 
@@ -161,7 +167,7 @@ private struct AnalysisPanel: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
         .sheet(isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) {
             if let analysis = model.analysis, let shown, shown < (analysis.chords?.count ?? 0) {
                 ChordSheet(analysis: analysis, index: shown)
@@ -270,7 +276,7 @@ private struct AnalysisPanel: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 56)
                         .background(
-                            sounding ? Color.accentColor.opacity(0.9) : .white.opacity(0.08),
+                            sounding ? Color.accentColor.opacity(0.9) : Color.primary.opacity(0.08),
                             in: RoundedRectangle(cornerRadius: 10))
                         // A chord from outside the key has a card: a dot invites the tap.
                         .overlay(alignment: .topTrailing) {
@@ -287,26 +293,51 @@ private struct AnalysisPanel: View {
                 }
             }
         }
+        // Four chips share a row, so their names stop growing where they would no longer fit.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chords")
     }
 
     private func controls(_ analysis: LoopAnalysis) -> some View {
-        HStack {
-            Button("Half time") { model.scaleBeats(by: 0.5) }
-                .accessibilityIdentifier("half-time")
-            Button("Double time") { model.scaleBeats(by: 2) }
-                .accessibilityIdentifier("double-time")
-            Spacer()
-            if let milliseconds = model.analysisMilliseconds {
-                Text("Analysed in \(milliseconds) ms")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityIdentifier("analysis-time")
+        // One row at ordinary text sizes; at large sizes the buttons and the timing stack rather
+        // than break their words.
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                scaleButtons
+                Spacer()
+                analysisTime
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack { scaleButtons }
+                analysisTime
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                scaleButtons
+                analysisTime
             }
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
         .disabled(model.isAnalysing)
+    }
+
+    @ViewBuilder private var scaleButtons: some View {
+        Button("Half time") { model.scaleBeats(by: 0.5) }
+            .lineLimit(1)
+            .accessibilityIdentifier("half-time")
+        Button("Double time") { model.scaleBeats(by: 2) }
+            .lineLimit(1)
+            .accessibilityIdentifier("double-time")
+    }
+
+    @ViewBuilder private var analysisTime: some View {
+        if let milliseconds = model.analysisMilliseconds {
+            Text("Analysed in \(milliseconds) ms")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .accessibilityIdentifier("analysis-time")
+        }
     }
 }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- App icon (the loop ring with one chord lit, drawn by `scripts/make-icon.swift`), a launch screen in the app's background colour, light appearance alongside dark, and large text: the screen scrolls when it no longer fits, and the ring's names and the chord chips stop growing at the first accessibility size.
 - Interruptions and routes: audio stops in the background and comes back on return; a call, another app's audio or a headphone change stops it and it restarts when the break ends. A playing loop resumes from its start; a recording in progress is dropped with "Recording was interrupted" ([ADR 0002](docs/adr/0002-audio-stops-in-the-background.md)).
 - Teaching cards: tapping a chord opens a sheet with its numeral in the key and, for a chord from outside the key, soundscape's explanation and teaching card (title, lesson and example progression). Such chords carry a dot in the chord row. The key's disclosure adds soundscape's sentence about the key. A second demo progression (`-demoProgression borrowed`, C F Fm C) exercises it.
 - Tempo readings: tapping the tempo opens a menu of the loop's four best readings, such as "60 BPM · 2 bars of 4" or "90 BPM · 4 bars of 3", with the current one ticked. Choosing one re-reads the chords and numerals on that grid.

@@ -57,7 +57,7 @@ struct ChordSheet: View {
                         Text(chord.numeral).font(.caption2).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -67,6 +67,6 @@ struct ChordSheet: View {
                 .foregroundStyle(.secondary)
         }
         .padding(16)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
     }
 }

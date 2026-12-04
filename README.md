@@ -2,7 +2,7 @@
 
 A looper for your phone that tells you what you just played. Tap on the first beat to start a loop, tap again to close it, and it repeats while the app shows its chords with Roman numerals, its likely key and its tempo. A companion to [soundscape](https://github.com/nwangemann/soundscape), which does the same for whole audio files in the browser.
 
-Status: an early build. One screen, one loop at a time, nothing saved.
+Status: an early build. One screen, one loop at a time, nothing saved. Follows the system's light or dark appearance and text size.
 
 ## How it works
 
