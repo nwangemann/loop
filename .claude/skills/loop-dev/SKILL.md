@@ -25,7 +25,7 @@ Runs `LoopUITests` in the iPhone 17 simulator (boots it itself; about 20 s with 
 
 Tap the loop button with `tapLoopButton()` (a coordinate tap at its centre), not `.tap()` on the element: with the ring inside the button, XCTest's own hit point for it misses, and the second tap of a recording is silently lost (the button stays on "Close loop").
 
-The tests launch with `-demoInput 1 -demoBars 4`: the demo progression, and a loop of exactly four bars however late the taps land. Add `-demoProgression borrowed` (through `recordDemoLoop(arguments:)`) for C F Fm C, whose Fm has a teaching card; the default progression has none. Find views by `accessibilityIdentifier` (`loop-button`, `tempo`, `key`, `chord-N`, `chord-sheet`, `explanation-title`, `card-title`, `half-time`, `double-time`); the `element(_:)` helper searches every element type. Close the chord sheet with `swipeDown(velocity: .fast)` on `chord-sheet`.
+The tests launch with `-demoInput 1 -demoBars 4`: the demo progression, and a loop of exactly four bars however late the taps land. Add `-demoProgression borrowed` (through `recordDemoLoop(arguments:)`) for C F Fm C, whose Fm has a teaching card; the default progression has none. Find views by `accessibilityIdentifier` (`loop-button`, `tempo`, `key`, `chord-N`, `chord-sheet`, `explanation-title`, `card-title`, `key-note`, `key-use-rival`, `key-menu`, `key-reset`, `half-time`, `double-time`); the `element(_:)` helper searches every element type. Close the chord sheet with `swipeDown(velocity: .fast)` on `chord-sheet`.
 
 ## Rebuild the analysis script
 
@@ -53,3 +53,5 @@ Needs `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It write
 - The project file is hand-written (`objectVersion = 77`), derived from Raindrop's. Sources under `Loop/` are synchronized automatically. Adding a target or a package means editing `project.pbxproj` by hand; keep the 24-character ids in the `A1…` series unique.
 - `Info.plist` must stay in `Config/`. The microphone usage text is the build setting `INFOPLIST_KEY_NSMicrophoneUsageDescription` in `project.pbxproj` (both configurations).
 - Never pass `booted` to `xcrun simctl`; use the device id.
+- `build-core.sh` bundles with rolldown, which does not type-check. Type-check `scripts/core-entry.ts` against soundscape before rebuilding: write it with `@SOUNDSCAPE@` replaced to a scratch file, then from soundscape `npx tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --allowImportingTsExtensions --module nodenext --moduleResolution nodenext --target es2023 --skipLibCheck --types node <file>`.
+- soundscape spells flats with a plain "b" ("Eb major", "Ab"), not "♭".

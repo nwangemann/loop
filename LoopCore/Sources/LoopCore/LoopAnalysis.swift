@@ -5,7 +5,7 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
     public struct Key: Codable, Sendable, Equatable {
         public let tonic: Int
         public let mode: String
-        /// "C major", "E♭ dorian": spelled as the key asks.
+        /// "C major", "Eb dorian": spelled as the key asks.
         public let name: String
         /// How clearly this key beat its closest rivals, 0–1.
         public let confidence: Double?
@@ -13,6 +13,8 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         public let rival: Rival?
         /// soundscape's judgement that the key barely beat its rival.
         public let lowConfidence: Bool?
+        /// The player set this key.
+        public let userSet: Bool?
 
         public struct Rival: Codable, Sendable, Equatable {
             public let tonic: Int
@@ -30,8 +32,18 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         /// Lead-sheet name, spelled as the key asks.
         public let name: String
         public let confidence: Double?
+        /// Root and quality, nil for "no chord".
+        public let chord: Value?
+        /// The player set this chord.
+        public let userSet: Bool?
 
         public var id: Double { start }
+
+        public struct Value: Codable, Sendable, Equatable {
+            public let root: Int
+            /// soundscape's quality name: "maj", "min", "7" and so on.
+            public let quality: String
+        }
     }
 
     public struct Numeral: Codable, Sendable, Equatable {
@@ -104,11 +116,16 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
     /// The key is shown as a guess: the loop is too short to settle it, or another key fits almost
     /// as well.
     public var keyIsAGuess: Bool {
-        (downbeats?.count ?? 0) < Self.barsThatSettleTheKey || keys?.first?.lowConfidence == true
+        if keySetByPlayer { return false }
+        return (downbeats?.count ?? 0) < Self.barsThatSettleTheKey || keys?.first?.lowConfidence == true
     }
+
+    /// The player chose the key.
+    public var keySetByPlayer: Bool { keys?.first?.userSet == true }
 
     /// Why the key is a guess, in a few words, or nil when it is not.
     public var keyCaveat: String? {
+        if keySetByPlayer { return nil }
         if (downbeats?.count ?? 0) < Self.barsThatSettleTheKey {
             return "A guess: short loops rarely settle the key"
         }

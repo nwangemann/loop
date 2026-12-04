@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Key correction: the key's details offer "Use A minor" (its rival), a menu of every major and minor key, and "Use detected key". The key you set is marked "Set by you", is no longer shown as a guess, holds across Half time, Double time and the tempo menu, and the numerals and teaching cards are counted from it. Corrections are applied inside the analysis script with soundscape's correction functions.
 - App icon (the loop ring with one chord lit, drawn by `scripts/make-icon.swift`), a launch screen in the app's background colour, light appearance alongside dark, and large text: the screen scrolls when it no longer fits, and the ring's names and the chord chips stop growing at the first accessibility size.
 - Interruptions and routes: audio stops in the background and comes back on return; a call, another app's audio or a headphone change stops it and it restarts when the break ends. A playing loop resumes from its start; a recording in progress is dropped with "Recording was interrupted" ([ADR 0002](docs/adr/0002-audio-stops-in-the-background.md)).
 - Teaching cards: tapping a chord opens a sheet with its numeral in the key and, for a chord from outside the key, soundscape's explanation and teaching card (title, lesson and example progression). Such chords carry a dot in the chord row. The key's disclosure adds soundscape's sentence about the key. A second demo progression (`-demoProgression borrowed`, C F Fm C) exercises it.

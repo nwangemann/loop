@@ -74,6 +74,40 @@ import Testing
         #expect((0..<4).allSatisfy { analysis.explanation(forChord: $0) == nil })
     }
 
+    /// A key the player sets replaces the detected one: the numerals are counted from it, it is no
+    /// longer a guess, and it holds when the loop is read at another tempo.
+    @Test func takesTheKeyThePlayerSets() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let corrections = Corrections(key: .init(tonic: 9, mode: "minor"))
+        let analysis = try await analyzer.analyze(features, corrections: corrections)
+
+        let key = try #require(analysis.keys?.first)
+        #expect(key.name == "A minor")
+        #expect(key.userSet == true)
+        #expect(key.rival == nil)
+        #expect(!analysis.keyIsAGuess)
+        #expect(analysis.keyCaveat == nil)
+        let chords = try #require(analysis.chords)
+        #expect(chords.map(\.name) == ["C", "G", "Am", "F"])
+        #expect(analysis.numeral(at: chords[2].start) == "i")
+        #expect(analysis.keyExplanation?.title.contains("A minor") == true)
+        // The readings are still listed: they come from the detection, not the key.
+        #expect(analysis.tempoCandidates.first?.beats == 16)
+
+        let halved = try await analyzer.analyze(features, beats: 8, corrections: corrections)
+        #expect(halved.keys?.first?.name == "A minor")
+        #expect(abs((halved.tempo ?? 0) - 60) < 1e-9)
+    }
+
+    @Test func namesEveryKeyThePlayerCanChoose() async throws {
+        let names = try await LoopAnalyzer().keyNames()
+        #expect(names.count == 24)
+        #expect(names.first?.name == "C major")
+        #expect(names.contains { $0.tonic == 3 && $0.mode == "major" && $0.name == "Eb major" })
+        #expect(names.contains { $0.tonic == 9 && $0.mode == "minor" && $0.name == "A minor" })
+    }
+
     @Test func namesATempoReading() {
         let reading = LoopAnalysis.TempoCandidate(beats: 16, bars: 4, beatsPerBar: 4, bpm: 119.6, score: 1)
         #expect(reading.label == "120 BPM · 4 bars of 4")

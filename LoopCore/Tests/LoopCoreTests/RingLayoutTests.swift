@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct RingLayoutTests {
     private let chords = ["C", "G", "Am", "F"].enumerated().map { index, name in
-        LoopAnalysis.Chord(start: Double(index) * 2, end: Double(index + 1) * 2, name: name, confidence: nil)
+        LoopAnalysis.Chord(start: Double(index) * 2, end: Double(index + 1) * 2, name: name, confidence: nil, chord: nil, userSet: nil)
     }
 
     @Test func fourEqualChordsTakeAQuarterEach() {

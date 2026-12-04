@@ -25,6 +25,10 @@ final class RecorderModel {
     private(set) var loopLength = 0.0
     /// How long the last analysis took, in milliseconds.
     private(set) var analysisMilliseconds: Int?
+    /// The player's key and chords, applied on every analysis of this loop.
+    private(set) var corrections = Corrections()
+    /// Every key the player can choose, named by the analysis script.
+    private(set) var keyNames: [KeyName] = []
 
     let usesDemoInput: Bool
     private let engine: LoopEngine
@@ -53,7 +57,11 @@ final class RecorderModel {
     func prepare() async {
         do {
             try await engine.prepare()
-            if analyzer == nil { analyzer = try LoopAnalyzer() }
+            if analyzer == nil {
+                let analyzer = try LoopAnalyzer()
+                self.analyzer = analyzer
+                keyNames = (try? await analyzer.keyNames()) ?? []
+            }
             if !prepared {
                 prepared = true
                 watchBreaks()
@@ -82,6 +90,7 @@ final class RecorderModel {
         engine.stop()
         analysis = nil
         readings = []
+        corrections = Corrections()
         features = nil
         analysisMilliseconds = nil
         phase = .idle
@@ -121,6 +130,16 @@ final class RecorderModel {
         Task { await runAnalysis(beats: scaled, beatsPerBar: beatsPerBar) }
     }
 
+    /// Set the loop's key (nil goes back to the detected one) and read the loop again at its
+    /// current tempo.
+    func setKey(_ choice: Corrections.KeyChoice?) {
+        guard corrections.key != choice else { return }
+        corrections.key = choice
+        let beats = analysis?.beats?.count
+        let beatsPerBar = analysis?.beatsPerBar
+        Task { await runAnalysis(beats: beats, beatsPerBar: beatsPerBar) }
+    }
+
     /// Read the loop as one of its other readings.
     func choose(_ reading: LoopAnalysis.TempoCandidate) {
         Task { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
@@ -136,7 +155,8 @@ final class RecorderModel {
         isAnalysing = true
         defer { isAnalysing = false }
         do {
-            let result = try await analyzer.analyze(features, beats: beats, beatsPerBar: beatsPerBar)
+            let result = try await analyzer.analyze(
+                features, beats: beats, beatsPerBar: beatsPerBar, corrections: corrections)
             guard phase == .looping else { return }
             analysis = result
             if beats == nil { readings = result.tempoCandidates }

@@ -140,8 +140,8 @@ private struct LoopButton: View {
 /// Key, tempo and chords of the loop, with the chord sounding now picked out.
 private struct AnalysisPanel: View {
     let model: RecorderModel
-    /// Whether the key's rival is shown under the summary.
-    @State private var showsRival = false
+    /// Whether the key's details are shown under the summary.
+    @State private var showsKey = false
     /// Index of the chord whose sheet is open.
     @State private var shown: Int?
 
@@ -174,7 +174,10 @@ private struct AnalysisPanel: View {
                     .presentationDetents([.medium, .large])
             }
         }
-        .onChange(of: model.analysis) { shown = nil }
+        .onChange(of: model.analysis) {
+            shown = nil
+            showsKey = false
+        }
     }
 
     private func summary(_ analysis: LoopAnalysis) -> some View {
@@ -184,7 +187,7 @@ private struct AnalysisPanel: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Key").font(.caption).foregroundStyle(.secondary)
-                    keyName(key?.name ?? "—", isAGuess: analysis.keyIsAGuess, hasRival: rival != nil)
+                    keyName(key?.name ?? "—", isAGuess: analysis.keyIsAGuess, opens: key != nil)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -192,25 +195,65 @@ private struct AnalysisPanel: View {
                     tempo(analysis)
                 }
             }
-            if let caveat = analysis.keyCaveat {
+            if analysis.keySetByPlayer {
+                Text("Set by you")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("key-note")
+            } else if let caveat = analysis.keyCaveat {
                 Text(caveat)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("key-note")
             }
-            if showsRival, let rival {
+            if showsKey {
+                keyDisclosure(analysis, rival: rival)
+            }
+        }
+    }
+
+    /// Under the key, on a tap: the key that fits almost as well, what soundscape says about the
+    /// key, and the ways to change it.
+    private func keyDisclosure(_ analysis: LoopAnalysis, rival: String?) -> some View {
+        let key = analysis.keys?.first
+        return VStack(alignment: .leading, spacing: 8) {
+            if let rival {
                 Text("Could also be \(rival)")
                     .font(.footnote)
                     .accessibilityIdentifier("key-rival")
-                if let text = analysis.keyExplanation?.text {
-                    Text(text)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("key-text")
+            }
+            if let text = analysis.keyExplanation?.text {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("key-text")
+            }
+            HStack {
+                if let other = key?.rival, let name = other.name {
+                    Button("Use \(name)") { model.setKey(.init(tonic: other.tonic, mode: other.mode)) }
+                        .accessibilityIdentifier("key-use-rival")
+                }
+                if !model.keyNames.isEmpty {
+                    Menu("Other key…") {
+                        ForEach(["major", "minor"], id: \.self) { mode in
+                            Section(mode.capitalized) {
+                                ForEach(model.keyNames.filter { $0.mode == mode }) { name in
+                                    Button(name.name) { model.setKey(name.choice) }
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("key-menu")
+                }
+                if analysis.keySetByPlayer {
+                    Button("Use detected key") { model.setKey(nil) }
+                        .accessibilityIdentifier("key-reset")
                 }
             }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(model.isAnalysing)
         }
-        .onChange(of: analysis) { showsRival = false }
     }
 
     /// The tempo. When the loop has other readings, a menu of them, the current one ticked.
@@ -241,16 +284,16 @@ private struct AnalysisPanel: View {
         }
     }
 
-    /// The key's name. When another key fits too, a tap shows it.
-    @ViewBuilder private func keyName(_ name: String, isAGuess: Bool, hasRival: Bool) -> some View {
+    /// The key's name. A tap shows the key that fits almost as well and the ways to change it.
+    @ViewBuilder private func keyName(_ name: String, isAGuess: Bool, opens: Bool) -> some View {
         let text = Text(name)
             .font(.title3.weight(.semibold))
             .foregroundStyle(isAGuess ? Color.secondary : Color.primary)
-        if hasRival {
-            Button { showsRival.toggle() } label: { text }
+        if opens {
+            Button { showsKey.toggle() } label: { text }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("key")
-                .accessibilityHint(showsRival ? "Hides the other key that fits" : "Shows another key that fits")
+                .accessibilityHint(showsKey ? "Hides the key's details" : "Shows other keys that fit, and lets you set the key")
         } else {
             text.accessibilityIdentifier("key")
         }

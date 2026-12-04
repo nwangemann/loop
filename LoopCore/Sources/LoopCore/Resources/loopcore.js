@@ -384,6 +384,120 @@ var LoopCore = (function(exports) {
 		});
 		return out;
 	}
+	function pairType(from, to, tonality) {
+		const home = to === "I" || to === "i";
+		if (from === "V" && home) return "authentic";
+		if ((from === "IV" || from === "iv") && home) return "plagal";
+		if (from === "V" && to === (tonality === "major" ? "vi" : "VI")) return "deceptive";
+	}
+	const isHome = (n) => n.numeral === "I" || n.numeral === "i";
+	/**
+	* Indices of the phrase-final numerals. For each phrase end, the numeral whose end lies nearest to
+	* it, within `PHRASE_TOLERANCE`. Unless the ends are `exact`, a V answered by the home chord
+	* starting within `PHRASE_LEAD` of the phrase end gives way to the home chord: detected section
+	* boundaries miss by a beat or two either way, and at a V–I change the resolution is the safer
+	* reading.
+	*/
+	function phraseFinals(numerals, phraseEnds, exact = false) {
+		const out = /* @__PURE__ */ new Set();
+		for (const end of phraseEnds) {
+			let best = -1;
+			numerals.forEach((n, i) => {
+				const distance = Math.abs(n.end - end);
+				if (distance > 1.5) return;
+				const current = numerals[best];
+				if (!current || distance < Math.abs(current.end - end)) best = i;
+			});
+			const n = numerals[best];
+			const next = numerals[best + 1];
+			if (!exact && n?.numeral === "V" && next && isHome(next) && Math.abs(n.end - next.start) < 1e-6 && Math.abs(next.start - end) <= .75) best++;
+			if (best >= 0) out.add(best);
+		}
+		return out;
+	}
+	/** Consecutive numerals with the same name and key, touching in time, joined into one. */
+	function joinRepeats(numerals) {
+		const out = [];
+		for (const n of numerals) {
+			const last = out.at(-1);
+			if (last && last.numeral === n.numeral && last.key.tonic === n.key.tonic && last.key.tonality === n.key.tonality && Math.abs(last.end - n.start) < 1e-6) out[out.length - 1] = {
+				...last,
+				end: n.end
+			};
+			else out.push(n);
+		}
+		return out;
+	}
+	/**
+	* Whether the motion from numeral `i - 1` to `i` sits in a short loop: with repeats joined, both
+	* chords fall in a stretch that plays a cycle of 2 to `MAX_LOOP` chords at least twice in a row.
+	* Chords are compared by root and quality, so a key change misplaced inside the loop does not
+	* hide it.
+	*/
+	function inLoop(numerals, i) {
+		const names = [];
+		let at = -1;
+		numerals.forEach((n, j) => {
+			const name = `${n.chord.root}:${triadOf(n.chord) ?? n.chord.quality}`;
+			if (names.at(-1) !== name) names.push(name);
+			if (j === i - 1) at = names.length - 1;
+		});
+		if (at < 0) return false;
+		for (let p = 2; p <= 4; p++) {
+			let run = 0;
+			for (let j = 0; j + p <= names.length; j++) {
+				if (j + p < names.length && names[j] === names[j + p]) {
+					run++;
+					continue;
+				}
+				const first = j - run;
+				if (run >= p && first <= at && at + 1 <= j - 1 + p) return true;
+				run = 0;
+			}
+		}
+		return false;
+	}
+	/**
+	* Cadences between consecutive numerals in the same key that touch in time (no "N" between, and
+	* repeats of one chord joined), read
+	* against the phrase ends (in practice the ends of the detected sections; none means one phrase
+	* ending with the last chord; `exact` for phrase ends known exactly, such as a ground truth's, see
+	* `phraseFinals`). A motion from a phrase-final chord into the next phrase is not a
+	* cadence: the phrase has already closed there, on a half cadence if that chord is V.
+	*/
+	function findCadences(given, phraseEnds = [], { exact = false } = {}) {
+		const numerals = joinRepeats(given);
+		const finals = phraseFinals(numerals, phraseEnds.length > 0 ? phraseEnds : numerals.slice(-1).map((n) => n.end), exact);
+		const out = [];
+		for (let i = 1; i < numerals.length; i++) {
+			const a = numerals[i - 1];
+			const b = numerals[i];
+			if (!a || !b || Math.abs(a.end - b.start) > 1e-6) continue;
+			if (a.key.tonic !== b.key.tonic || a.key.tonality !== b.key.tonality) continue;
+			if (b.numeral === "V" && finals.has(i)) {
+				out.push({
+					time: b.start,
+					type: "half",
+					from: a.numeral,
+					to: b.numeral
+				});
+				continue;
+			}
+			if (finals.has(i - 1)) continue;
+			const type = pairType(a.numeral, b.numeral, b.key.tonality);
+			if (!type) continue;
+			if (type !== "authentic" && !finals.has(i) && inLoop(numerals, i)) continue;
+			out.push({
+				time: b.start,
+				type,
+				from: a.numeral,
+				to: b.numeral
+			});
+		}
+		return out;
+	}
+	/** The phrase ends an analysis offers: the ends of its sections. */
+	const phraseEndsOf = (sections) => (sections ?? []).map((s) => s.end);
 	// src/core/key.ts
 	/**
 	* Key profiles: how strongly each scale degree (index 0 = tonic) belongs to a major or minor key.
@@ -1256,9 +1370,76 @@ var LoopCore = (function(exports) {
 			10
 		]
 	};
+	/** Whether two chords are the same root and quality; two "no chord"s (null) are the same too. */
+	function sameChord(a, b) {
+		return a === null || b === null ? a === b : a.root === b.root && a.quality === b.quality;
+	}
 	/** Pitch classes of a chord, root first. */
 	function chordPitchClasses(chord) {
 		return CHORD_INTERVALS[chord.quality].map((interval) => pitchClass(chord.root + interval));
+	}
+	// src/core/correction.ts
+	/**
+	* The chords with the one at `index` replaced by a chord the listener set (`null` for no chord).
+	* The corrected chord keeps its time span, is marked `userSet` and carries full confidence: the
+	* listener's ear outranks the template match. An index outside the list changes nothing.
+	*/
+	function correctChord(chords, index, chord) {
+		return chords.map((c, i) => i === index ? {
+			start: c.start,
+			end: c.end,
+			chord,
+			confidence: 1,
+			userSet: true
+		} : c);
+	}
+	/**
+	* The chords with each run of the same chord (or of no chord) joined into one span, as a lead
+	* sheet ties a held chord. A correction can leave two equal chords side by side (Em corrected to
+	* G after a G); the theory should read one G, not I followed by I. The first chord's confidence
+	* and source stand for the run.
+	*/
+	function mergeRepeats(chords) {
+		const out = [];
+		for (const c of chords) {
+			const last = out.at(-1);
+			if (last && last.end >= c.start - 1e-6 && sameChord(last.chord, c.chord)) out[out.length - 1] = {
+				...last,
+				end: c.end
+			};
+			else out.push(c);
+		}
+		return out;
+	}
+	/**
+	* The analysis with new chords, and Roman numerals and cadences recomputed from them. The keys
+	* are kept as detected: the chord-aware key step (`refineKeysWithChords`) also weighs the
+	* recording's chroma, which is not kept after the analysis, and a single corrected chord seldom
+	* outweighs the rest of the piece. Tempo and beats do not depend on the chords and are kept too.
+	*/
+	function reharmonize(analysis, chords) {
+		const numerals = labelNumerals(mergeRepeats(chords), analysis.keys ?? []);
+		return {
+			...analysis,
+			chords,
+			numerals,
+			cadences: findCadences(numerals, phraseEndsOf(analysis.sections))
+		};
+	}
+	/**
+	* The key segments with the one at `index` set by the listener. It keeps its time span, is marked
+	* `userSet` with full confidence, and loses its rival: the listener has settled the question. An
+	* index outside the list changes nothing.
+	*/
+	function correctKey(keys, index, key) {
+		return keys.map((k, i) => i === index ? {
+			start: k.start,
+			end: k.end,
+			tonic: key.tonic,
+			mode: key.mode,
+			confidence: 1,
+			userSet: true
+		} : k);
 	}
 	// src/core/spelling.ts
 	const SHARPS = [
@@ -1782,15 +1963,16 @@ var LoopCore = (function(exports) {
 		const rank = (e) => e.kind === "key" || e.kind === "modulation" ? 0 : 1;
 		return out.toSorted((a, b) => rank(a) - rank(b) || (a.at[0]?.start ?? 0) - (b.at[0]?.start ?? 0) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 	}
-	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.LOB6x6UCcn/entry.ts
+	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.Li9Cwuq4Q5/entry.ts
 	/**
 	* Analyse a loop from features computed by the host, and add what the host shows but must not
 	* work out itself: chord and key names spelled with flats or sharps as the key asks, whether the
 	* key is uncertain and which key rivals it, and the explanations with their teaching cards.
 	*/
 	function analyze(features, options = {}) {
+		const { corrections, ...loopOptions } = options;
 		const frames = Array.from({ length: Math.floor(features.chroma.length / 12) }, (_, i) => features.chroma.subarray(12 * i, 12 * i + 12));
-		const analysis = analyzeLoopFeatures({
+		const detected = analyzeLoopFeatures({
 			length: features.length,
 			chroma: {
 				frames,
@@ -1801,7 +1983,8 @@ var LoopCore = (function(exports) {
 				values: features.onsets,
 				hop: features.onsetHop
 			}
-		}, options);
+		}, loopOptions);
+		const analysis = corrections ? applyCorrections(detected, corrections) : detected;
 		const key = analysis.keys?.[0];
 		const flats = usesFlats(key && {
 			tonic: key.tonic,
@@ -1850,6 +2033,37 @@ var LoopCore = (function(exports) {
 			})
 		});
 	}
+	/** The analysis with the player's chords and key, numerals and cadences counted from them. */
+	function applyCorrections(analysis, corrections) {
+		let chords = [...analysis.chords ?? []];
+		for (const fix of corrections.chords ?? []) {
+			const index = chords.findIndex((c) => c.start <= fix.time && fix.time < c.end);
+			if (index < 0) continue;
+			const chord = fix.root === null || fix.quality === null ? null : {
+				root: fix.root,
+				quality: fix.quality
+			};
+			chords = correctChord(chords, index, chord);
+		}
+		const keyed = corrections.key ? {
+			...analysis,
+			keys: correctKey(analysis.keys ?? [], 0, corrections.key)
+		} : analysis;
+		return {
+			...keyed,
+			...reharmonize(keyed, chords)
+		};
+	}
+	/** Every key the player can choose, major and minor, named as the analysis names keys. */
+	function keyNames() {
+		const modes = MODES.filter((m) => m === "major" || m === "minor");
+		return JSON.stringify(modes.flatMap((mode) => Array.from({ length: 12 }, (_, tonic) => ({
+			tonic,
+			mode,
+			name: keyLabel(tonic, mode)
+		}))));
+	}
 	exports.analyze = analyze;
+	exports.keyNames = keyNames;
 	return exports;
 })({});

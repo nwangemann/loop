@@ -60,6 +60,42 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertTrue(element("key-rival").waitForNonExistence(timeout: 3))
     }
 
+    /// The rival key can be taken in one tap; it holds at another tempo, and the detected key can
+    /// be had back.
+    func testChoosingTheRivalKey() throws {
+        recordDemoLoop()
+        let key = app.buttons["key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+
+        key.tap()
+        app.buttons["key-use-rival"].tap()
+        expect(element("key"), toRead: "A minor")
+        XCTAssertTrue(element("chord-2").label.hasSuffix(", i"), element("chord-2").label)
+        XCTAssertEqual(element("key-note").label, "Set by you")
+
+        app.buttons["half-time"].tap()
+        expect(element("tempo"), toRead: "60 BPM")
+        XCTAssertEqual(element("key").label, "A minor")
+
+        key.tap()
+        app.buttons["key-reset"].tap()
+        expect(element("key"), toRead: "C major")
+    }
+
+    /// Any key can be chosen from the menu.
+    func testChoosingAnyKey() throws {
+        recordDemoLoop()
+        let key = app.buttons["key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        key.tap()
+        element("key-menu").tap()
+        let g = app.buttons["G major"]
+        XCTAssertTrue(g.waitForExistence(timeout: 3))
+        g.tap()
+        expect(element("key"), toRead: "G major")
+        XCTAssertTrue(element("chord-0").label.hasSuffix(", IV"), element("chord-0").label)
+    }
+
     /// The tempo opens a menu of the loop's other readings; choosing one reads the loop that way.
     func testChoosingATempoReading() throws {
         recordDemoLoop()

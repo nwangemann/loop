@@ -27,8 +27,12 @@ public actor LoopAnalyzer {
     }
 
     /// Analyse a loop from its features. `beats` and `beatsPerBar` override the tempo reading,
-    /// as when the player halves or doubles the beat.
-    public func analyze(_ features: LoopFeatures, beats: Int? = nil, beatsPerBar: Int? = nil) throws -> LoopAnalysis {
+    /// as when the player halves or doubles the beat; `corrections` are the player's key and
+    /// chords, applied after the analysis.
+    public func analyze(
+        _ features: LoopFeatures, beats: Int? = nil, beatsPerBar: Int? = nil,
+        corrections: Corrections = Corrections()
+    ) throws -> LoopAnalysis {
         let input: [String: Any] = [
             "length": features.length,
             "chroma": try typedArray(features.chroma.values),
@@ -39,6 +43,7 @@ public actor LoopAnalyzer {
         var options: [String: Any] = [:]
         if let beats { options["beats"] = beats }
         if let beatsPerBar { options["beatsPerBar"] = beatsPerBar }
+        if !corrections.isEmpty { options["corrections"] = corrections.scriptValue }
 
         context.exception = nil
         let result = core.invokeMethod("analyze", withArguments: [input, options])
@@ -47,6 +52,15 @@ public actor LoopAnalyzer {
             throw Failure.script("no result")
         }
         return try JSONDecoder().decode(LoopAnalysis.self, from: json)
+    }
+
+    /// Every key the player can choose, major and minor, C first.
+    public func keyNames() throws -> [KeyName] {
+        context.exception = nil
+        let result = core.invokeMethod("keyNames", withArguments: [])
+        if let exception = context.exception { throw Failure.script(exception.toString()) }
+        guard let json = result?.toString()?.data(using: .utf8) else { throw Failure.script("no result") }
+        return try JSONDecoder().decode([KeyName].self, from: json)
     }
 
     /// A Float64Array holding a copy of `values`.
