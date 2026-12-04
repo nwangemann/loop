@@ -47,7 +47,7 @@ Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.
 ./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
 ```
 
-To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops and keeps none.
+To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops and keeps none. `-mutePlayback 1` plays the loop silently (the UI tests pass it).
 
 `ui-test.sh` runs on the simulator named "iPhone 17"; pass a simulator's id to use another (`./scripts/ui-test.sh <id>`), or set `LOOP_SIMULATOR_NAME`.
 

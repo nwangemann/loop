@@ -77,7 +77,7 @@ Xcode's console shows them too, or `xcrun simctl spawn <device> log stream …` 
 
 ## Demo input
 
-Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G, Am, F, a bar each at 120 BPM; with `-demoProgression borrowed`, C, F, Fm, C, whose F minor is borrowed from C minor and so has a teaching card) and never touches the microphone. The progression starts at the first tap and the second tap counts as landing on the nearest bar line. Cutting, playback and analysis are the real ones. With `-demoBars N` as well, the loop is exactly N bars whatever the time between the taps; the UI tests use it, because taps sent to the simulator land late by varying amounts. Each chord in the chord row is one accessibility element, `chord-0`, `chord-1` and so on, labelled with its name and numeral.
+Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G, Am, F, a bar each at 120 BPM; with `-demoProgression borrowed`, C, F, Fm, C, whose F minor is borrowed from C minor and so has a teaching card) and never touches the microphone. The progression starts at the first tap and the second tap counts as landing on the nearest bar line. Cutting, playback and analysis are the real ones. With `-demoBars N` as well, the loop is exactly N bars whatever the time between the taps; the UI tests use it, because taps sent to the simulator land late by varying amounts. With `-mutePlayback 1` the main mixer's output volume is 0: the engine renders as usual, so the playhead and everything timed by it behave as they do aloud. Every UI test passes it. Each chord in the chord row is one accessibility element, `chord-0`, `chord-1` and so on, labelled with its name and numeral.
 
 ## Known limits
 

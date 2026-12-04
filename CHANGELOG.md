@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `-mutePlayback 1` plays the loop at zero volume; every UI test launches with it, so a run no longer sounds on the Mac.
+
 - Half time and Double time are greyed out when they cannot apply (half time on an odd beat count, double time past 128 beats), where before they stayed enabled and did nothing. The rule is `LoopAnalysis.beatCount(scaledBy:)` in LoopCore, with tests.
 
 - Start-up failures can be retried: when the microphone is refused, or the audio or the analysis script does not start, a tap on the loop button tries start-up again instead of clearing to a screen that cannot record (before, a refused microphone led to "That loop was too short to hear", and a missing script to "Listening to the loop…" for ever). A refused microphone also gets an Open Settings button. Start-up is tried again when the app comes back to the screen.

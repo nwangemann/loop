@@ -22,6 +22,9 @@ final class LoopEngine {
     let demoBars: Int
     /// With the demo input, which progression plays (`-demoProgression borrowed`).
     let demoProgression: DemoSource.Progression
+    /// Play at zero volume (`-mutePlayback 1`), so UI tests run silently. The engine still renders,
+    /// so the playhead moves as it would aloud.
+    let mutesPlayback: Bool
     /// Replaced, with the player, after a media services reset: the old ones no longer work.
     private var engine = AVAudioEngine()
     private lazy var player = LoopPlayer(engine: engine)
@@ -36,8 +39,11 @@ final class LoopEngine {
     private var current: Audio?
     private var prepared = false
 
-    init(source: Source, demoBars: Int = 0, demoProgression: DemoSource.Progression = .pop) {
+    init(
+        source: Source, demoBars: Int = 0, demoProgression: DemoSource.Progression = .pop, mutesPlayback: Bool = false
+    ) {
         self.source = source
+        self.mutesPlayback = mutesPlayback
         self.demoBars = demoBars
         self.demoProgression = demoProgression
     }
@@ -75,7 +81,7 @@ final class LoopEngine {
         if source == .microphone { listen() }
         outputLatency = session.outputLatency
         // The mixer must exist before the engine starts, or there is nothing to render.
-        _ = engine.mainMixerNode
+        engine.mainMixerNode.outputVolume = mutesPlayback ? 0 : 1
         try engine.start()
     }
 

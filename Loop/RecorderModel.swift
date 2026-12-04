@@ -74,12 +74,14 @@ final class RecorderModel {
         demoBars: Int = UserDefaults.standard.integer(forKey: "demoBars"),
         demoProgression: DemoSource.Progression =
             UserDefaults.standard.string(forKey: "demoProgression").flatMap { DemoSource.Progression(rawValue: $0) } ?? .pop,
+        mutesPlayback: Bool = UserDefaults.standard.bool(forKey: "mutePlayback"),
         library: LoopLibrary? = LoopLibrary.open()
     ) {
         self.usesDemoInput = usesDemoInput
         self.library = library
         engine = LoopEngine(
-            source: usesDemoInput ? .demo : .microphone, demoBars: demoBars, demoProgression: demoProgression)
+            source: usesDemoInput ? .demo : .microphone, demoBars: demoBars, demoProgression: demoProgression,
+            mutesPlayback: mutesPlayback)
     }
 
     /// Start listening as soon as the screen appears, so the first tap has audio behind it.
