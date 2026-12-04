@@ -54,18 +54,9 @@ let fixtureLoop: Audio = {
     return Audio(samples: samples, sampleRate: Expected.shared.sampleRate)
 }()
 
-/// A loop of `bars` bars at 120 BPM, a struck major triad per bar walking round the fifths.
-func strummedLoop(bars: Int, sampleRate: Double) -> Audio {
-    let beat = Int(sampleRate / 2)
-    var samples = [Float](repeating: 0, count: bars * 4 * beat)
-    for i in samples.indices {
-        let root = (i / (4 * beat)) * 7 % 12
-        let t = Double(i % beat) / sampleRate
-        var value = 0.0
-        for midi in [48 + root, 64 + root, 67 + root] {
-            value += sin(2 * .pi * 440 * pow(2, Double(midi - 69) / 12) * t)
-        }
-        samples[i] = Float(value / 3 * exp(-4 * t))
-    }
+/// `bars` bars of the app's demo input (`DemoSource`): a chord a bar at 120 BPM, struck on every
+/// beat, starting on the first beat.
+func demoLoop(bars: Int, sampleRate: Double, progression: DemoSource.Progression = .pop) -> Audio {
+    let samples = DemoSource.samples(seconds: Double(bars) * DemoSource.bar, sampleRate: sampleRate, progression: progression)
     return Audio(samples: samples, sampleRate: sampleRate)
 }

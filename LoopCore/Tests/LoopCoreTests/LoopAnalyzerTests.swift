@@ -45,7 +45,7 @@ import Testing
     /// A chord from the parallel minor gets an explanation and its teaching card.
     @Test func explainsABorrowedChord() async throws {
         let rate = 48_000.0
-        let loop = Audio(samples: DemoSource.samples(seconds: 8, sampleRate: rate, progression: .borrowed), sampleRate: rate)
+        let loop = demoLoop(bars: 4, sampleRate: rate, progression: .borrowed)
         let analysis = try await LoopAnalyzer().analyze(Signal.loopFeatures(loop))
         let key = try #require(analysis.keys?.first)
         #expect(key.name == "C major")
@@ -154,7 +154,7 @@ import Testing
     /// Setting the borrowed chord back into the key takes its teaching card away.
     @Test func aCorrectedChordLosesItsExplanation() async throws {
         let rate = 48_000.0
-        let loop = Audio(samples: DemoSource.samples(seconds: 8, sampleRate: rate, progression: .borrowed), sampleRate: rate)
+        let loop = demoLoop(bars: 4, sampleRate: rate, progression: .borrowed)
         let analyzer = try LoopAnalyzer()
         let features = Signal.loopFeatures(loop)
         let detected = try await analyzer.analyze(features)
@@ -267,9 +267,9 @@ import Testing
     /// JavaScriptCore runs without a JIT here as it does inside an iOS app; this build is
     /// unoptimised, so the app is faster still.
     @Test func analysesASixteenSecondLoopInUnderASecond() async throws {
-        let loop = strummedLoop(bars: 8, sampleRate: 48_000)
+        let loop = demoLoop(bars: 8, sampleRate: 48_000)
         let analyzer = try LoopAnalyzer()
-        _ = try await analyzer.analyze(Signal.loopFeatures(strummedLoop(bars: 1, sampleRate: 48_000)))
+        _ = try await analyzer.analyze(Signal.loopFeatures(demoLoop(bars: 1, sampleRate: 48_000)))
 
         let clock = ContinuousClock()
         var features: LoopFeatures?
