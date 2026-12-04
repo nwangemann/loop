@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Half time and Double time are greyed out when they cannot apply (half time on an odd beat count, double time past 128 beats), where before they stayed enabled and did nothing. The rule is `LoopAnalysis.beatCount(scaledBy:)` in LoopCore, with tests.
+
 - Start-up failures can be retried: when the microphone is refused, or the audio or the analysis script does not start, a tap on the loop button tries start-up again instead of clearing to a screen that cannot record (before, a refused microphone led to "That loop was too short to hear", and a missing script to "Listening to the loop…" for ever). A refused microphone also gets an Open Settings button. Start-up is tried again when the app comes back to the screen.
 
 - Faster features: the loop is downsampled once and then tiled, not tiled and then downsampled (the filter wraps across the seam, so the result is the same, matched to soundscape `loopFeatures`). 35 ms → 25 ms for a 16-second loop on an M1 Pro (optimised build).

@@ -31,6 +31,20 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
     }
 
+    /// Double time stops at the most beats the analysis is asked for: the button greys out rather
+    /// than doing nothing.
+    func testDoubleTimeGreysOutAtItsLimit() throws {
+        recordDemoLoop()
+        let double = app.buttons["double-time"]
+        for tempo in ["240 BPM", "480 BPM", "960 BPM"] {
+            XCTAssertTrue(double.waitForEnabled(true), "Double time disabled before \(tempo)")
+            double.tap()
+            expect(element("tempo"), toRead: tempo)
+        }
+        XCTAssertTrue(app.buttons["half-time"].waitForEnabled(true))
+        XCTAssertFalse(double.isEnabled, "Double time still enabled at 128 beats")
+    }
+
     /// The loop button's value names the chord under the playhead, so it changes as the loop plays.
     func testThePlayheadMovesThroughTheChords() throws {
         recordDemoLoop()
@@ -447,5 +461,15 @@ final class LoopFlowUITests: XCTestCase {
         let expectation = XCTNSPredicateExpectation(predicate: matches, object: element)
         let result = XCTWaiter().wait(for: [expectation], timeout: 5)
         XCTAssertEqual(result, .completed, "expected \"\(text)\", found \"\(element.label)\"", file: file, line: line)
+    }
+}
+
+private extension XCUIElement {
+    /// Wait until the element's enabled state is `enabled`; the panel is disabled while an
+    /// analysis runs.
+    func waitForEnabled(_ enabled: Bool, timeout: TimeInterval = 5) -> Bool {
+        let predicate = NSPredicate(format: "isEnabled == %@", NSNumber(value: enabled))
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: self)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 }

@@ -130,6 +130,19 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
         return (downbeats?.count ?? 0) < Self.barsThatSettleTheKey || keys?.first?.lowConfidence == true
     }
 
+    /// The most beats the app asks the analysis to read a loop as.
+    public static let maxBeats = 128
+
+    /// The beat count the loop would be read as at `factor` times its beats (0.5 for half time, 2
+    /// for double time), or nil when that is not a whole count from 1 to `maxBeats`: half time on
+    /// an odd count, or double time past the limit.
+    public func beatCount(scaledBy factor: Double) -> Int? {
+        guard let count = beats?.count, count > 0 else { return nil }
+        let scaled = Double(count) * factor
+        guard scaled == scaled.rounded(), scaled >= 1, scaled <= Double(Self.maxBeats) else { return nil }
+        return Int(scaled)
+    }
+
     /// The player chose the key.
     public var keySetByPlayer: Bool { keys?.first?.userSet == true }
 

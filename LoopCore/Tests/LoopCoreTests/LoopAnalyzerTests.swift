@@ -256,6 +256,25 @@ import Testing
         #expect(analysis.tempoCandidates.isEmpty)
     }
 
+    @Test func halfAndDoubleTimeOnlyGiveWholeBeatCountsInRange() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let sixteen = try await analyzer.analyze(features, beats: 16)
+        #expect(sixteen.beatCount(scaledBy: 0.5) == 8)
+        #expect(sixteen.beatCount(scaledBy: 2) == 32)
+
+        let odd = try await analyzer.analyze(features, beats: 3)
+        #expect(odd.beatCount(scaledBy: 0.5) == nil)
+        #expect(odd.beatCount(scaledBy: 2) == 6)
+
+        let one = try await analyzer.analyze(features, beats: 1)
+        #expect(one.beatCount(scaledBy: 0.5) == nil)
+
+        let most = try await analyzer.analyze(features, beats: LoopAnalysis.maxBeats)
+        #expect(most.beatCount(scaledBy: 2) == nil)
+        #expect(most.beatCount(scaledBy: 0.5) == LoopAnalysis.maxBeats / 2)
+    }
+
     @Test func analysesAnEmptyLoopAsNothing() async throws {
         let features = Signal.loopFeatures(Audio(samples: [], sampleRate: 48_000))
         let analysis = try await LoopAnalyzer().analyze(features)

@@ -209,9 +209,11 @@ struct AnalysisPanel: View {
     @ViewBuilder private var scaleButtons: some View {
         Button("Half time") { model.scaleBeats(by: 0.5) }
             .lineLimit(1)
+            .disabled(!model.canScaleBeats(by: 0.5))
             .accessibilityIdentifier("half-time")
         Button("Double time") { model.scaleBeats(by: 2) }
             .lineLimit(1)
+            .disabled(!model.canScaleBeats(by: 2))
             .accessibilityIdentifier("double-time")
     }
 

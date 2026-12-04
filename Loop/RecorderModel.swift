@@ -199,11 +199,14 @@ final class RecorderModel {
 
     /// Read the loop as twice or half as many beats: the tempo doubles or halves.
     func scaleBeats(by factor: Double) {
-        guard let beats = analysis?.beats?.count else { return }
-        let scaled = Int((Double(beats) * factor).rounded())
-        guard scaled >= 1, scaled <= 128, Double(scaled) == Double(beats) * factor else { return }
+        guard let scaled = analysis?.beatCount(scaledBy: factor) else { return }
         let beatsPerBar = analysis?.beatsPerBar
         Task { await runAnalysis(beats: scaled, beatsPerBar: beatsPerBar) }
+    }
+
+    /// Whether the loop can be read at `factor` times its beats (see `LoopAnalysis.beatCount`).
+    func canScaleBeats(by factor: Double) -> Bool {
+        analysis?.beatCount(scaledBy: factor) != nil
     }
 
     /// Set the loop's key (nil goes back to the detected one) and read the loop again at its
