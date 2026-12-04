@@ -23,6 +23,8 @@ Core only (fast loop): `swift test --package-path LoopCore`. Add `-c release` to
 
 Runs `LoopUITests` in the iPhone 17 simulator (boots it itself; about 20 s with a warm build). On failure it prints the failing lines; the full log is `build/ui-test.log`. `check.sh` only compiles the UI tests, so run this after any change to a view.
 
+Tap the loop button with `tapLoopButton()` (a coordinate tap at its centre), not `.tap()` on the element: with the ring inside the button, XCTest's own hit point for it misses, and the second tap of a recording is silently lost (the button stays on "Close loop").
+
 The tests launch with `-demoInput 1 -demoBars 4`: the demo progression, and a loop of exactly four bars however late the taps land. Find views by `accessibilityIdentifier` (`loop-button`, `tempo`, `key`, `chord-N`, `half-time`, `double-time`); the `element(_:)` helper searches every element type.
 
 ## Rebuild the analysis script
@@ -38,7 +40,7 @@ Needs `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It write
 1. Attach the simulator panel first (iPhone 17, id `40729A3C-1835-4AAA-B6B1-38FC24F1FEF0`; pass the id on every simulator call, other projects use other devices).
 2. `./scripts/check.sh`, then install: `xcrun simctl install <id> build/Build/Products/Debug-iphonesimulator/Loop.app`.
 3. Demo input, so nothing needs a microphone: `xcrun simctl spawn <id> defaults write app.loop.Loop demoInput -bool true` (once per install; `defaults delete` to go back to the microphone).
-4. Launch, tap the big button at (201, 357), wait, tap it again. The device is 402x874 points. With a loop playing the button's centre moves to about (201, 340); Half time is near (77, 784) and Double time near (174, 784).
+4. Launch, tap the big button (the ring, 300 points across) at (201, 356), wait, tap it again. The device is 402x874 points. With a loop playing the ring's centre moves to about (201, 339); Half time is near (77, 798) and Double time near (177, 798). Positions shift when the panel grows: read them from a screenshot when unsure.
 5. Quit the app when done (`xcrun simctl terminate <id> app.loop.Loop`): a playing loop sounds on the Mac's speakers.
 
 ## Gotchas

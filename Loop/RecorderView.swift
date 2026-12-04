@@ -39,29 +39,41 @@ struct RecorderView: View {
 /// The one control: tap to start a loop, tap to close it, tap to clear it.
 private struct LoopButton: View {
     let model: RecorderModel
+    /// Name of the chord under the playhead, for VoiceOver and the UI tests.
+    @State private var soundingChord = ""
 
     var body: some View {
         VStack(spacing: 20) {
             Button(action: model.tap) {
                 ZStack {
-                    Circle().stroke(.white.opacity(0.14), lineWidth: 6)
-                    if model.phase == .looping {
-                        TimelineView(.animation) { context in
-                            Circle()
-                                .trim(from: 0, to: model.loopLength > 0 ? model.position(at: context.date) / model.loopLength : 0)
-                                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
+                    // Only the ring redraws every frame, and only while a loop plays. The button
+                    // itself is rebuilt only when the sounding chord changes.
+                    Group {
+                        if model.phase == .looping {
+                            TimelineView(.animation) { _ in
+                                let position = model.position()
+                                let chords = model.analysis?.chords ?? []
+                                let sounding = RingLayout.sounding(chords: chords, at: position)
+                                LoopRing(chords: chords, length: model.loopLength, position: position)
+                                    .onChange(of: sounding.map { chords[$0].name } ?? "", initial: true) { _, name in
+                                        soundingChord = name
+                                    }
+                            }
+                        } else {
+                            LoopRing(chords: [], length: 0, position: nil)
                         }
                     }
+                    .accessibilityIdentifier("loop-ring")
                     glyph
                 }
-                .frame(width: 220, height: 220)
+                .frame(width: LoopRing.size, height: LoopRing.size)
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .sensoryFeedback(.impact, trigger: model.phase)
             .accessibilityIdentifier("loop-button")
             .accessibilityLabel(label)
+            .accessibilityValue(model.phase == .looping ? soundingChord : "")
 
             Text(prompt)
                 .font(.callout)
@@ -155,8 +167,8 @@ private struct AnalysisPanel: View {
     }
 
     private func chords(_ analysis: LoopAnalysis) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.05)) { context in
-            let position = model.position(at: context.date)
+        TimelineView(.periodic(from: .now, by: 0.05)) { _ in
+            let position = model.position()
             HStack(spacing: 6) {
                 ForEach(Array((analysis.chords ?? []).enumerated()), id: \.element.id) { index, chord in
                     let sounding = position >= chord.start && position < chord.end

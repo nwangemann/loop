@@ -25,6 +25,10 @@ final class LoopEngine {
     private var capture: CaptureBuffer?
     /// Seconds between a sound reaching the microphone and its samples being stamped.
     private var inputLatency = 0.0
+    /// Seconds between the engine rendering a sample and it leaving the speaker.
+    private var outputLatency = 0.0
+    /// Length in seconds of the loop that is playing, 0 when none.
+    private var loopLength = 0.0
     private var prepared = false
 
     init(source: Source, demoBars: Int = 0) {
@@ -57,6 +61,7 @@ final class LoopEngine {
             self.capture = capture
             engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(into: capture))
         }
+        outputLatency = session.outputLatency
         // The mixer must exist before the engine starts, or there is nothing to render.
         _ = engine.mainMixerNode
         try engine.start()
@@ -106,9 +111,19 @@ final class LoopEngine {
 
     func play(_ loop: Audio) {
         player.play(loop)
+        loopLength = loop.duration
     }
 
     func stop() {
         player.stop()
+        loopLength = 0
+    }
+
+    /// Seconds into the loop that is being heard now: the engine's render position, less the
+    /// time the sound takes to reach the speaker. Nil when nothing plays.
+    func position() -> Double? {
+        guard loopLength > 0, let rendered = player.position else { return nil }
+        let heard = (rendered - outputLatency).truncatingRemainder(dividingBy: loopLength)
+        return heard < 0 ? heard + loopLength : heard
     }
 }

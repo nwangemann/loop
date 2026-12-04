@@ -17,9 +17,8 @@ final class RecorderModel {
     private(set) var phase: Phase = .idle
     private(set) var analysis: LoopAnalysis?
     private(set) var isAnalysing = false
-    /// Length of the loop in seconds, and when it started playing.
+    /// Length of the loop in seconds.
     private(set) var loopLength = 0.0
-    private(set) var loopStarted = Date()
     /// How long the last analysis took, in milliseconds.
     private(set) var analysisMilliseconds: Int?
 
@@ -75,7 +74,6 @@ final class RecorderModel {
             let loop = try engine.cutLoop(from: recordingStart, to: end)
             engine.play(loop)
             loopLength = loop.duration
-            loopStarted = Date()
             phase = .looping
             analyse(loop)
         } catch {
@@ -117,9 +115,8 @@ final class RecorderModel {
         }
     }
 
-    /// Seconds into the loop at `date`.
-    func position(at date: Date) -> Double {
-        guard loopLength > 0 else { return 0 }
-        return date.timeIntervalSince(loopStarted).truncatingRemainder(dividingBy: loopLength)
+    /// Seconds into the loop being heard now, on the audio engine's clock (0 before it plays).
+    func position() -> Double {
+        engine.position() ?? 0
     }
 }

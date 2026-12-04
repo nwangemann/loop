@@ -2,7 +2,7 @@
 
 ## Layers
 
-- `Loop/`: the app. `RecorderView` is the one screen; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine.
+- `Loop/`: the app. `RecorderView` is the one screen, with `LoopRing` (the loop drawn as a circle of chords with a playhead) as its main button; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine.
 - `LoopUITests/`: UI tests that drive the app in the simulator with the demo input (see below).
 - `LoopCore/`: a Swift package with everything that is not UI. It builds and tests on the Mac.
 - `scripts/`: `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs).
@@ -12,7 +12,7 @@
 1. **Listening.** While the screen is up, a tap on the engine's input node appends microphone audio to `CaptureBuffer`, a lock-protected store of the last two minutes, stamped with the audio clock.
 2. **Two taps.** `RecorderModel` reads the audio clock at each tap. `LoopEngine.cutLoop` asks the buffer for the stretch between them (shifted by the session's input latency) with 100 ms before it.
 3. **Cutting.** `LoopCut` moves each tap to the note start nearest it: the level is the peak of each millisecond, a note start is where the next 15 ms rise most above the 15 ms before, and the cut goes 2 ms ahead of where the level first climbs a tenth of that rise. A tap with no clear note start within 60 ms stays where it is. The loop's last 10 ms then cross-fade into the audio just before its start, ending on the sample that preceded the first one, so the wrap continues the wave.
-4. **Playing.** `LoopPlayer` schedules the loop as one buffer with the `.loops` option on an `AVAudioPlayerNode`. A test renders this offline and checks the output is the loop repeated sample for sample.
+4. **Playing.** `LoopPlayer` schedules the loop as one buffer with the `.loops` option on an `AVAudioPlayerNode`. A test renders this offline and checks the output is the loop repeated sample for sample. `LoopPlayer.position` reads the node's sample time at the last render, wrapped at the loop's length; `LoopEngine` subtracts the session's output latency, so the playhead on the ring and the highlighted chord follow what is heard. `RingLayout` turns chord times into arcs and picks the chord under the playhead; both are tested.
 5. **Features.** `Signal.loopFeatures` (off the main thread) tiles the loop three times so everything reads across the seam, downsamples to about 12 kHz, and computes the chromagram (0.34 s Hann frames, a quarter-frame hop, notes C2 to B6 folded into 12 pitch classes) and the onset envelope (spectral flux, 512-sample frames every 128, detrended and scaled). FFTs and filtering use Accelerate.
 6. **Theory.** `LoopAnalyzer`, an actor holding a `JSContext`, passes the features to `LoopCore.analyze` in `loopcore.js` as typed arrays and decodes the JSON it returns into `LoopAnalysis`: ranked tempo readings, beats and bars, chords, one key with its rival, Roman numerals, and display names spelled for the key.
 
@@ -34,5 +34,4 @@ Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G
 
 - Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
 - One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
-- The playhead on screen follows the wall clock from when playback was started, not the audio engine's sample position.
 - Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.

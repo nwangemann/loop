@@ -25,9 +25,21 @@ final class LoopFlowUITests: XCTestCase {
         app.buttons["double-time"].tap()
         expect(element("tempo"), toRead: "120 BPM")
 
-        app.buttons["loop-button"].tap()
+        tapLoopButton()
         XCTAssertTrue(element("tempo").waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
+    }
+
+    /// The loop button's value names the chord under the playhead, so it changes as the loop plays.
+    func testThePlayheadMovesThroughTheChords() throws {
+        recordDemoLoop()
+        let button = app.buttons["loop-button"]
+        var heard = Set<String>()
+        for _ in 0..<18 {
+            if let value = button.value as? String, !value.isEmpty { heard.insert(value) }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(heard.intersection(["C", "G", "Am", "F"]).count, 3, "heard \(heard.sorted())")
     }
 
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
@@ -37,10 +49,16 @@ final class LoopFlowUITests: XCTestCase {
         app.launch()
         let button = app.buttons["loop-button"]
         XCTAssertTrue(button.waitForExistence(timeout: 15))
-        button.tap()
+        tapLoopButton()
         sleep(1)
-        button.tap()
+        tapLoopButton()
         XCTAssertTrue(element("tempo").waitForExistence(timeout: 10), "no analysis appeared")
+    }
+
+    /// Tap the middle of the loop button, where a player taps. `tap()` on the element picks its
+    /// own point, and with the ring inside the button that point can miss.
+    private func tapLoopButton() {
+        app.buttons["loop-button"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func element(_ identifier: String) -> XCUIElement {

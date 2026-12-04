@@ -6,6 +6,9 @@ public final class LoopPlayer {
     public let node = AVAudioPlayerNode()
     private let engine: AVAudioEngine
     private var attached = false
+    /// Frames in the loop that is playing, 0 when none.
+    private var frames = 0
+    private var sampleRate = 0.0
 
     /// The engine is the caller's: it starts and stops it, and may use it for input as well.
     public init(engine: AVAudioEngine) {
@@ -28,18 +31,23 @@ public final class LoopPlayer {
         node.stop()
         node.scheduleBuffer(buffer, at: nil, options: .loops)
         node.play()
+        frames = loop.samples.count
+        sampleRate = loop.sampleRate
     }
 
     public func stop() {
         node.stop()
+        frames = 0
     }
 
-    /// Seconds into the loop that is sounding now, or nil when nothing plays.
-    public func position(loopLength: Double) -> Double? {
-        guard node.isPlaying, loopLength > 0, let render = node.lastRenderTime,
-            let played = node.playerTime(forNodeTime: render)
+    /// Seconds into the loop at the last render, on the audio engine's own sample clock, or nil
+    /// when nothing plays or nothing has been rendered yet.
+    public var position: Double? {
+        // `playerTime(forNodeTime:)` raises an Objective-C exception for a render time without a
+        // valid sample time (after `play`, before the first render), so check it first.
+        guard node.isPlaying, frames > 0, let render = node.lastRenderTime, render.isSampleTimeValid,
+            let played = node.playerTime(forNodeTime: render), played.sampleTime >= 0
         else { return nil }
-        let seconds = Double(played.sampleTime) / played.sampleRate
-        return seconds.truncatingRemainder(dividingBy: loopLength)
+        return Double(Int(played.sampleTime) % frames) / sampleRate
     }
 }
