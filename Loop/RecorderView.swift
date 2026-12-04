@@ -4,6 +4,7 @@ import SwiftUI
 struct RecorderView: View {
     @State private var model = RecorderModel()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showsLoops = false
 
     var body: some View {
         // Fills the screen at ordinary text sizes, and scrolls when large text no longer fits.
@@ -23,6 +24,12 @@ struct RecorderView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .background(Color("Background").ignoresSafeArea())
+        .sheet(isPresented: $showsLoops) {
+            if let library = model.library {
+                LoopsList(model: model)
+                    .modelContainer(library.container)
+            }
+        }
         .task { await model.prepare() }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -50,7 +57,28 @@ struct RecorderView: View {
                     .background(Color.primary.opacity(0.12), in: Capsule())
                     .accessibilityIdentifier("demo-badge")
             }
+            if model.library != nil {
+                if model.phase == .looping, model.analysis != nil {
+                    let saved = model.savedLoop != nil
+                    Button(saved ? "Saved" : "Save", systemImage: saved ? "checkmark" : "square.and.arrow.down") {
+                        model.save()
+                    }
+                    .lineLimit(1)
+                    .disabled(saved)
+                    .accessibilityIdentifier("save-loop")
+                }
+                Button("Loops", systemImage: "list.bullet") { showsLoops = true }
+                    .labelStyle(.iconOnly)
+                    .disabled(isRecording)
+                    .accessibilityIdentifier("loops-button")
+            }
         }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+    }
+
+    private var isRecording: Bool {
+        if case .recording = model.phase { true } else { false }
     }
 }
 

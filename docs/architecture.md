@@ -2,7 +2,7 @@
 
 ## Layers
 
-- `Loop/`: the app. `RecorderView` is the one screen, with `LoopRing` (the loop drawn as a circle of chords with a playhead) as its main button and `ChordSheet` (what one chord is doing, with its teaching card) opened from the chord row; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine.
+- `Loop/`: the app. `RecorderView` is the one screen, with `LoopRing` (the loop drawn as a circle of chords with a playhead) as its main button and `ChordSheet` (what one chord is doing, with its teaching card) opened from the chord row; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine; `LoopLibrary` and `SavedLoop` keep saved loops, listed by `LoopsList`.
 - `LoopUITests/`: UI tests that drive the app in the simulator with the demo input (see below).
 - `LoopCore/`: a Swift package with everything that is not UI. It builds and tests on the Mac.
 - `scripts/`: `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs), `make-icon.swift` (draws the 1024-point app icon with Core Graphics: `swift scripts/make-icon.swift Loop/Assets.xcassets/AppIcon.appiconset/icon-1024.png`).
@@ -25,6 +25,14 @@ The app follows the system's light or dark appearance. Colours come from the ass
 A chord fix is kept by the time in the middle of the chord it corrects, and applies to whichever chord span holds that time, so it survives a new tempo reading wherever a chord still sits there. A fix equal to its neighbour reads as one held chord: soundscape counts one numeral for the pair, and `LoopAnalysis.numeral(at:)` looks numerals up by the time they cover, so both chips show it. The chord picker's names come from the script (`chordNames(tonic, mode)`, every root with each of soundscape's eleven qualities, spelled for the key). Once the player has set two chords, soundscape's `suggestKey` may name a neighbour key they fit better (`keySuggestion`), which the panel offers.
 
 **Teaching cards.** Each explanation names the chords it applies to by index. `LoopAnalysis.explanation(forChord:)` finds the one for a chord (the key's own explanation is left out), and a tap on a chip in the chord row opens a sheet with the chord's numeral in the key, the explanation and, when soundscape has one, its card: a title, a few paragraphs and an example progression shown as chips. soundscape writes explanations only for chords from outside the key (borrowed, secondary dominants, chromatic, modal), and a loop analysis finds no cadences, so a chord in the key gets one line ("F belongs to C major.") and its chip no dot. The card's example is shown, not played.
+
+## Saved loops
+
+See [ADR 0003](adr/0003-saved-loops.md). `LoopLibrary` owns a SwiftData `ModelContainer` with one model, `SavedLoop`, and a folder of audio files (`Application Support/Loops`). "Save" writes the playing loop with `LoopFile` (mono 32-bit float WAV at the loop's rate) and inserts a record holding the reading (beats, beats per bar), the corrections as JSON, and the key name, tempo and chord names for the list. `RecorderModel` keeps the record of the playing loop (`savedLoop`): every later analysis, from a correction or a new reading, writes its reading, corrections and summary back to it. Clearing the loop leaves the record.
+
+Opening a saved loop clears whatever plays, reads the file, plays it, recomputes the features, and runs the theory twice: once letting soundscape choose the reading (so the tempo menu has its readings) and once with the saved reading, both with the saved corrections. Nothing of the analysis is stored. A loop replaced while its features are being worked out is dropped by a counter of loops started. Deleting a row removes its file and its record; a loop that is playing goes on, unsaved.
+
+With `-inMemoryStore 1` the store is in memory and the files go to a scratch folder, so UI tests start empty.
 
 ## Interruptions and routes
 
@@ -53,5 +61,6 @@ Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G
 
 - Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
 - Interruptions, headphones and Bluetooth routes are handled in code but only the background path is tested (in the simulator); calls and route changes need a phone.
+- Saved loops cannot be renamed yet.
 - One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
 - Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.

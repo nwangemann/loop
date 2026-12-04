@@ -2,7 +2,7 @@
 
 A looper for your phone that tells you what you just played. Tap on the first beat to start a loop, tap again to close it, and it repeats while the app shows its chords with Roman numerals, its likely key and its tempo. A companion to [soundscape](https://github.com/nwangemann/soundscape), which does the same for whole audio files in the browser.
 
-Status: an early build. One screen, one loop at a time, nothing saved. Follows the system's light or dark appearance and text size.
+Status: an early build. One screen, one loop at a time; loops can be saved with their corrections. Follows the system's light or dark appearance and text size.
 
 ## How it works
 
@@ -28,6 +28,10 @@ Not yet measured: recordings from a real phone in a real room, and instruments o
 
 When the app hears a chord wrong, tap it and set the right one: a root and a chord type (major, minor, 7, and more under "More"), or "No chord". The numerals and explanations follow, and if two of your chords fit a neighbouring key better, the app offers that key. Corrections stay when you change the tempo reading, and "Use detected chord" or "Use detected key" undoes them.
 
+## Saved loops
+
+While a loop plays, "Save" keeps it: the audio, the tempo reading and your corrections. "Loops" lists what you saved, newest first, with key, tempo and chords; tap one to play it and read it again as you left it, swipe to delete it. Later corrections to a saved loop are kept too. Loops stay on the phone ([ADR 0003](docs/adr/0003-saved-loops.md)).
+
 ## Teaching cards
 
 Tap a chord to see what it is doing in the key. A chord from outside the key (borrowed from the parallel minor, a secondary dominant, a chromatic or modal chord) is marked with a dot and opens soundscape's explanation of it, with a short lesson and an example progression. Chords that belong to the key have no card yet: the sheet just says so.
@@ -41,7 +45,7 @@ Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.
 ./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
 ```
 
-To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card.
+To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops and keeps none.
 
 The analysis script is checked in. To rebuild it from a soundscape checkout beside this one, run `./scripts/build-core.sh` (needs Node 24).
 

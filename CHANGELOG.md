@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Saved loops: "Save" keeps the playing loop as a WAV with its tempo reading and corrections (SwiftData for the records, [ADR 0003](docs/adr/0003-saved-loops.md)); "Loops" lists them newest first with key, tempo and chords, opens one to play and re-read it as it was left, and deletes with a swipe. Corrections made after saving are kept. `LoopFile` writes and reads loops sample for sample. `-inMemoryStore 1` gives UI tests an empty store.
+
 - Chord correction: the chord sheet gains a picker (root, then major, minor, 7 or another quality, or no chord) above the teaching card, a Done button, and "Use detected chord". A corrected chord is underlined in the chord row; the numerals, explanations and cards follow it, and it holds across tempo readings. Two corrected chords that fit a neighbouring key better bring up "Your chords fit G major better" with a button to take it. Equal neighbouring chords share one numeral.
 - Key correction: the key's details offer "Use A minor" (its rival), a menu of every major and minor key, and "Use detected key". The key you set is marked "Set by you", is no longer shown as a guess, holds across Half time, Double time and the tempo menu, and the numerals and teaching cards are counted from it. Corrections are applied inside the analysis script with soundscape's correction functions.
 - App icon (the loop ring with one chord lit, drawn by `scripts/make-icon.swift`), a launch screen in the app's background colour, light appearance alongside dark, and large text: the screen scrolls when it no longer fits, and the ring's names and the chord chips stop growing at the first accessibility size.

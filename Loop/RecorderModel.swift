@@ -31,11 +31,20 @@ final class RecorderModel {
     private(set) var keyNames: [KeyName] = []
     /// Every chord the player can set, spelled for the loop's key by the analysis script.
     private(set) var chordNames: [ChordName] = []
+    /// The saved record of the loop that is playing, once saved. Later corrections and readings
+    /// are written to it.
+    private(set) var savedLoop: SavedLoop?
+    /// Saved loops; nil when the store could not be opened.
+    let library: LoopLibrary?
 
     let usesDemoInput: Bool
     private let engine: LoopEngine
     private var analyzer: LoopAnalyzer?
     private var features: LoopFeatures?
+    /// The loop that is playing, to save.
+    private var loop: Audio?
+    /// Counts the loops started, so the features of one replaced meanwhile are dropped.
+    private var generation = 0
     private var recordingStart = 0.0
     /// Audio has started at least once; breaks before that are ignored.
     private var prepared = false
@@ -48,9 +57,11 @@ final class RecorderModel {
         usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput"),
         demoBars: Int = UserDefaults.standard.integer(forKey: "demoBars"),
         demoProgression: DemoSource.Progression =
-            UserDefaults.standard.string(forKey: "demoProgression").flatMap { DemoSource.Progression(rawValue: $0) } ?? .pop
+            UserDefaults.standard.string(forKey: "demoProgression").flatMap { DemoSource.Progression(rawValue: $0) } ?? .pop,
+        library: LoopLibrary? = try? LoopLibrary()
     ) {
         self.usesDemoInput = usesDemoInput
+        self.library = library
         engine = LoopEngine(
             source: usesDemoInput ? .demo : .microphone, demoBars: demoBars, demoProgression: demoProgression)
     }
@@ -94,6 +105,8 @@ final class RecorderModel {
         readings = []
         corrections = Corrections()
         features = nil
+        loop = nil
+        savedLoop = nil
         analysisMilliseconds = nil
         phase = .idle
     }
@@ -101,23 +114,34 @@ final class RecorderModel {
     private func closeLoop(at end: Double) {
         do {
             let loop = try engine.cutLoop(from: recordingStart, to: end)
-            engine.play(loop)
-            loopLength = loop.duration
-            phase = .looping
+            start(loop)
             analyse(loop)
         } catch {
             phase = .failed("That loop was too short to hear. Tap to try again.")
         }
     }
 
-    private func analyse(_ loop: Audio) {
+    private func start(_ loop: Audio) {
+        engine.play(loop)
+        self.loop = loop
+        generation += 1
+        loopLength = loop.duration
+        phase = .looping
+    }
+
+    /// Work out the loop's features, then read it: first letting the analysis choose (which lists
+    /// the readings), then, when `reading` is given, as that reading.
+    private func analyse(_ loop: Audio, reading: (beats: Int, beatsPerBar: Int?)? = nil) {
         isAnalysing = true
+        let generation = generation
         Task {
             let clock = ContinuousClock()
             let started = clock.now
             let features = await Task.detached(priority: .userInitiated) { Signal.loopFeatures(loop) }.value
+            guard self.generation == generation else { return }
             self.features = features
             await runAnalysis(beats: nil, beatsPerBar: nil)
+            if let reading { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
             let elapsed = clock.now - started
             analysisMilliseconds = Int(elapsed / .milliseconds(1))
         }
@@ -189,12 +213,42 @@ final class RecorderModel {
             guard phase == .looping else { return }
             analysis = result
             if beats == nil { readings = result.tempoCandidates }
+            if let savedLoop {
+                savedLoop.update(from: result, corrections: corrections)
+                library?.commit()
+            }
             if let key = result.keys?.first {
                 chordNames = (try? await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))) ?? []
             }
         } catch {
             phase = .failed("The loop could not be analysed. Tap to try again.")
         }
+    }
+
+    /// Keep the playing loop, with its reading and corrections.
+    func save() {
+        guard savedLoop == nil, let loop, let analysis, let library else { return }
+        do {
+            savedLoop = try library.save(loop, analysis: analysis, corrections: corrections)
+        } catch {
+            phase = .failed("The loop could not be saved. Tap to try again.")
+        }
+    }
+
+    /// Play a saved loop in place of whatever plays, and read it as it was last read.
+    func open(_ saved: SavedLoop) {
+        guard let library, let audio = try? library.audio(of: saved) else { return }
+        clear()
+        corrections = saved.savedCorrections
+        savedLoop = saved
+        start(audio)
+        analyse(audio, reading: saved.beats.map { ($0, saved.beatsPerBar) })
+    }
+
+    /// Remove a saved loop and its audio. A loop that is playing goes on playing, unsaved.
+    func delete(_ saved: SavedLoop) {
+        if savedLoop == saved { savedLoop = nil }
+        library?.delete(saved)
     }
 
     /// The audio stopped: an interruption, a route change or the background. A recording in

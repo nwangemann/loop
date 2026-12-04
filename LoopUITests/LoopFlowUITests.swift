@@ -82,6 +82,36 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("key"), toRead: "C major")
     }
 
+    /// A saved loop comes back read as it was left: the tempo reading and the key the player set.
+    func testASavedLoopKeepsItsCorrections() throws {
+        recordDemoLoop()
+        let key = app.buttons["key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        key.tap()
+        app.buttons["key-use-rival"].tap()
+        expect(element("key"), toRead: "A minor")
+        app.buttons["half-time"].tap()
+        expect(element("tempo"), toRead: "60 BPM")
+
+        let save = app.buttons["save-loop"]
+        save.tap()
+        expect(save, toRead: "Saved")
+        XCTAssertFalse(save.isEnabled)
+
+        tapLoopButton()
+        XCTAssertTrue(element("tempo").waitForNonExistence(timeout: 5))
+
+        app.buttons["loops-button"].tap()
+        let row = element("loop-row-0")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("A minor"), row.label)
+        row.tap()
+        XCTAssertTrue(element("tempo").waitForExistence(timeout: 10), "the saved loop was not read")
+        expect(element("tempo"), toRead: "60 BPM")
+        expect(element("key"), toRead: "A minor")
+        expect(app.buttons["save-loop"], toRead: "Saved")
+    }
+
     /// Any key can be chosen from the menu.
     func testChoosingAnyKey() throws {
         recordDemoLoop()
@@ -216,7 +246,7 @@ final class LoopFlowUITests: XCTestCase {
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
     /// length, so the time between the two taps does not matter).
     private func recordDemoLoop(bars: Int = 4, arguments: [String] = []) {
-        app.launchArguments += ["-demoInput", "1", "-demoBars", "\(bars)"] + arguments
+        app.launchArguments += ["-demoInput", "1", "-demoBars", "\(bars)", "-inMemoryStore", "1"] + arguments
         app.launch()
         let button = app.buttons["loop-button"]
         XCTAssertTrue(button.waitForExistence(timeout: 15))
