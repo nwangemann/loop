@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Interruptions and routes: audio stops in the background and comes back on return; a call, another app's audio or a headphone change stops it and it restarts when the break ends. A playing loop resumes from its start; a recording in progress is dropped with "Recording was interrupted" ([ADR 0002](docs/adr/0002-audio-stops-in-the-background.md)).
 - Teaching cards: tapping a chord opens a sheet with its numeral in the key and, for a chord from outside the key, soundscape's explanation and teaching card (title, lesson and example progression). Such chords carry a dot in the chord row. The key's disclosure adds soundscape's sentence about the key. A second demo progression (`-demoProgression borrowed`, C F Fm C) exercises it.
 - Tempo readings: tapping the tempo opens a menu of the loop's four best readings, such as "60 BPM · 2 bars of 4" or "90 BPM · 4 bars of 3", with the current one ticked. Choosing one re-reads the chords and numerals on that grid.
 - Key as a suggestion: on loops under 8 bars, or when soundscape rates the key low-confidence, the key is greyed with a short reason, and a tap shows the key that fits almost as well ("Could also be A minor (the relative minor, with the same notes)"). The analysis bundle grows to 67 KB with the rival, the confidence flag and soundscape's explanations.

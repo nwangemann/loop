@@ -1,3 +1,4 @@
+import AVFAudio
 import Foundation
 import LoopCore
 import Observation
@@ -30,6 +31,12 @@ final class RecorderModel {
     private var analyzer: LoopAnalyzer?
     private var features: LoopFeatures?
     private var recordingStart = 0.0
+    /// Audio has started at least once; breaks before that are ignored.
+    private var prepared = false
+    /// Audio is stopped for the background and waits for the screen to come back.
+    private(set) var isSuspended = false
+    /// Tasks that turn interruptions and route changes into `audioBroke` and `audioReturned`.
+    private var watchers: [Task<Void, Never>] = []
 
     init(
         usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput"),
@@ -47,6 +54,10 @@ final class RecorderModel {
         do {
             try await engine.prepare()
             if analyzer == nil { analyzer = try LoopAnalyzer() }
+            if !prepared {
+                prepared = true
+                watchBreaks()
+            }
         } catch LoopEngine.Failure.microphoneDenied {
             phase = .failed("Loop needs the microphone. Allow it in Settings, then come back.")
         } catch {
@@ -132,6 +143,65 @@ final class RecorderModel {
         } catch {
             phase = .failed("The loop could not be analysed. Tap to try again.")
         }
+    }
+
+    /// The audio stopped: an interruption, a route change or the background. A recording in
+    /// progress is lost (its audio has a gap, and may change sample rate); a playing loop stays
+    /// and comes back with the audio.
+    func audioBroke() {
+        guard prepared else { return }
+        if case .recording = phase {
+            phase = .failed("Recording was interrupted. Tap to start again.")
+        }
+    }
+
+    /// The audio may run again: listen anew and play the loop from its start. Waits for the
+    /// screen when the app is in the background.
+    func audioReturned() {
+        guard prepared, !isSuspended else { return }
+        do {
+            try engine.resume()
+        } catch {
+            phase = .failed("The audio could not start. Close other audio apps and try again.")
+        }
+    }
+
+    /// The app went to the background: stop all audio.
+    func suspend() {
+        guard prepared else { return }
+        engine.suspend()
+        isSuspended = true
+    }
+
+    /// The screen is back after `suspend()`.
+    func unsuspend() {
+        guard isSuspended else { return }
+        isSuspended = false
+        audioReturned()
+    }
+
+    private func watchBreaks() {
+        let center = NotificationCenter.default
+        watchers.append(Task { [weak self] in
+            // `Notification` is not Sendable: reduce it to a Bool inside the sequence.
+            let interruptions = center.notifications(named: AVAudioSession.interruptionNotification)
+                .compactMap { note -> Bool? in
+                    guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                        let type = AVAudioSession.InterruptionType(rawValue: raw)
+                    else { return nil }
+                    return type == .began
+                }
+            for await began in interruptions {
+                if began { self?.audioBroke() } else { self?.audioReturned() }
+            }
+        })
+        watchers.append(Task { [weak self] in
+            guard let changes = self?.engine.configurationChanges() else { return }
+            for await _ in changes {
+                self?.audioBroke()
+                self?.audioReturned()
+            }
+        })
     }
 
     /// Seconds into the loop being heard now, on the audio engine's clock (0 before it plays).

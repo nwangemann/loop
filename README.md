@@ -10,6 +10,8 @@ Status: an early build. One screen, one loop at a time, nothing saved.
 - **Playback.** The loop is one buffer the audio engine repeats sample to sample. The big button becomes a ring of the loop's chords, with a playhead driven by the audio engine's own clock (less the output latency), so the chord lit up is the one you hear.
 - **Analysis.** Runs on the phone, in two halves. Swift and Accelerate turn the sound into pitch-class energy and note-onset strength. soundscape's own TypeScript, bundled and run in JavaScriptCore, turns those into tempo, chords, key and numerals. The loop's length does much of the work: the tempo has to be one of a few values that fit whole bars, and the first beat is where the loop starts.
 
+- **Breaks.** The app stops all audio when it leaves the screen, so it never listens unseen ([ADR 0002](docs/adr/0002-audio-stops-in-the-background.md)). A playing loop comes back from its start when you return, or when a call or a headphone change is over; a recording in progress is dropped with a message.
+
 Nothing is uploaded. There are no network calls.
 
 ## What to expect from the analysis

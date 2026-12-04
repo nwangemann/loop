@@ -3,6 +3,7 @@ import SwiftUI
 
 struct RecorderView: View {
     @State private var model = RecorderModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,6 +18,17 @@ struct RecorderView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea())
         .task { await model.prepare() }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                model.audioBroke()
+                model.suspend()
+            case .active:
+                model.unsuspend()
+            default:
+                break
+            }
+        }
     }
 
     private var header: some View {

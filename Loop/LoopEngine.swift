@@ -31,6 +31,8 @@ final class LoopEngine {
     private var outputLatency = 0.0
     /// Length in seconds of the loop that is playing, 0 when none.
     private var loopLength = 0.0
+    /// The loop that is playing, to start again after a break.
+    private var current: Audio?
     private var prepared = false
 
     init(source: Source, demoBars: Int = 0, demoProgression: DemoSource.Progression = .pop) {
@@ -58,17 +60,53 @@ final class LoopEngine {
             // reshape the music.
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker])
             try session.setActive(true)
-            inputLatency = session.inputLatency
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            let capture = CaptureBuffer(sampleRate: format.sampleRate)
-            self.capture = capture
-            engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(into: capture))
+            listen()
         }
         outputLatency = session.outputLatency
         // The mixer must exist before the engine starts, or there is nothing to render.
         _ = engine.mainMixerNode
         try engine.start()
         prepared = true
+    }
+
+    /// Install the microphone tap into a new capture buffer. Called again after every break: the
+    /// buffer assumes each chunk follows the last without a gap, and a new route can bring a new
+    /// sample rate.
+    private func listen() {
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        inputLatency = AVAudioSession.sharedInstance().inputLatency
+        let format = input.outputFormat(forBus: 0)
+        let capture = CaptureBuffer(sampleRate: format.sampleRate)
+        self.capture = capture
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(into: capture))
+    }
+
+    /// Stop all audio, for the background: the app has no background mode, so it neither plays
+    /// nor listens out of sight.
+    func suspend() {
+        guard prepared else { return }
+        player.node.stop()
+        engine.stop()
+    }
+
+    /// Start again after a break (an interruption, a route change, the background): listen anew
+    /// and play the loop from its start.
+    func resume() throws {
+        guard prepared else { return }
+        let session = AVAudioSession.sharedInstance()
+        try session.setActive(true)
+        if source == .microphone { listen() }
+        outputLatency = session.outputLatency
+        try engine.start()
+        if let current { player.play(current) }
+    }
+
+    /// Each time the engine's input or output changes (headphones in or out, another device).
+    /// The engine has stopped by the time one arrives.
+    func configurationChanges() -> some AsyncSequence<Void, Never> {
+        NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange, object: engine)
+            .map { _ in () }
     }
 
     /// The tap runs on an audio thread, so it is built outside the main actor.
@@ -116,11 +154,13 @@ final class LoopEngine {
     func play(_ loop: Audio) {
         player.play(loop)
         loopLength = loop.duration
+        current = loop
     }
 
     func stop() {
         player.stop()
         loopLength = 0
+        current = nil
     }
 
     /// Seconds into the loop that is being heard now: the engine's render position, less the

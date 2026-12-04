@@ -18,6 +18,15 @@
 
 **Teaching cards.** Each explanation names the chords it applies to by index. `LoopAnalysis.explanation(forChord:)` finds the one for a chord (the key's own explanation is left out), and a tap on a chip in the chord row opens a sheet with the chord's numeral in the key, the explanation and, when soundscape has one, its card: a title, a few paragraphs and an example progression shown as chips. soundscape writes explanations only for chords from outside the key (borrowed, secondary dominants, chromatic, modal), and a loop analysis finds no cadences, so a chord in the key gets one line ("F belongs to C major.") and its chip no dot. The card's example is shown, not played.
 
+## Interruptions and routes
+
+The app has no background mode ([ADR 0002](adr/0002-audio-stops-in-the-background.md)): when the screen leaves, `RecorderModel.suspend()` stops the player and the engine; when it returns, the engine starts again. While the app is in front, two watchers started after the audio first comes up turn `AVAudioSession.interruptionNotification` (a call, another app's audio) and `AVAudioEngineConfigurationChange` (headphones in or out, another device) into the same two calls:
+
+- `audioBroke()`: a recording in progress fails with "Recording was interrupted. Tap to start again." A playing loop stays in the looping state.
+- `audioReturned()`: `LoopEngine.resume()` reactivates the session, installs a new microphone tap into a new `CaptureBuffer` (re-reading the input format and the latencies), starts the engine and plays the loop again from its start. While suspended it waits for the screen.
+
+A recording cannot survive a break because the capture buffer assumes gapless chunks on one clock, and a new route can bring a new sample rate.
+
 ## Shared analysis
 
 The theory code is soundscape's `analyzeLoopFeatures` and what it calls, unchanged. It is measured there against labelled recordings, and this app gets those results by running the same code.
@@ -35,5 +44,6 @@ Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G
 ## Known limits
 
 - Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
+- Interruptions, headphones and Bluetooth routes are handled in code but only the background path is tested (in the simulator); calls and route changes need a phone.
 - One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
 - Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.

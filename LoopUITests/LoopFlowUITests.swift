@@ -95,6 +95,41 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertFalse(element("card-title").exists)
     }
 
+    /// A loop playing when the app goes to the background stops there and plays again, from its
+    /// start, when the app comes back.
+    func testALoopSurvivesTheBackground() throws {
+        recordDemoLoop()
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+
+        expect(element("tempo"), toRead: "120 BPM")
+        let button = app.buttons["loop-button"]
+        var heard = Set<String>()
+        for _ in 0..<12 where heard.count < 2 {
+            if let value = button.value as? String, !value.isEmpty { heard.insert(value) }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(heard.count, 2, "heard \(heard.sorted())")
+    }
+
+    /// A recording cannot carry on across a break: it is dropped with a message.
+    func testTheBackgroundDiscardsARecording() throws {
+        app.launchArguments += ["-demoInput", "1", "-demoBars", "4"]
+        app.launch()
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+        tapLoopButton()
+        XCTAssertTrue(app.buttons["Close loop"].waitForExistence(timeout: 5))
+
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+
+        expect(element("prompt"), toRead: "Recording was interrupted. Tap to start again.")
+        tapLoopButton()
+        XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
+    }
+
     /// Launch with the demo input and record a loop of exactly `bars` bars (`-demoBars` fixes the
     /// length, so the time between the two taps does not matter).
     private func recordDemoLoop(bars: Int = 4, arguments: [String] = []) {
