@@ -2037,7 +2037,7 @@ var LoopCore = (function(exports) {
 		const rank = (e) => e.kind === "key" || e.kind === "modulation" ? 0 : 1;
 		return out.toSorted((a, b) => rank(a) - rank(b) || (a.at[0]?.start ?? 0) - (b.at[0]?.start ?? 0) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 	}
-	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.9fQefQPY0s/entry.ts
+	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.JEg9jhPBeI/entry.ts
 	/**
 	* Analyse a loop from features computed by the host, and add what the host shows but must not
 	* work out itself: chord and key names spelled with flats or sharps as the key asks, whether the
@@ -2083,10 +2083,17 @@ var LoopCore = (function(exports) {
 					note: rivalKeyNote(k)
 				}
 			})),
-			chords: analysis.chords?.map((c) => ({
-				...c,
-				name: chordName(c.chord, flats)
-			})),
+			chords: analysis.chords?.map((c) => {
+				const segment = keyAt(analysis.keys ?? [], (c.start + c.end) / 2);
+				const at = segment && {
+					tonic: segment.tonic,
+					tonality: tonalityOf(segment.mode)
+				};
+				return {
+					...c,
+					name: chordName(c.chord, c.chord ? rootFlats(c.chord.root, at) : flats)
+				};
+			}),
 			explanations: explain(analysis).map((e) => {
 				const card = cardFor(e);
 				return {
@@ -2103,7 +2110,7 @@ var LoopCore = (function(exports) {
 						caption: card.example.caption,
 						example: exampleChords(card.example).map((c) => ({
 							numeral: c.numeral,
-							name: chordName(c.chord, usesFlats({
+							name: chordName(c.chord, numeralFlats(c.numeral, {
 								tonic: c.key.tonic,
 								tonality: tonalityOf(c.key.mode)
 							})),
@@ -2115,10 +2122,23 @@ var LoopCore = (function(exports) {
 		});
 	}
 	/**
+	* Whether a chord on `root` is written with flats in `key`: as the accidental of its numeral there
+	* says (bVI in C is Ab, #IV is F#), or else as the key is written. soundscape's chord timeline
+	* spells chords the same way. Taken from the root alone, so a root reads the same whatever the
+	* quality, in the analysis and in the chord picker.
+	*/
+	function rootFlats(root, key) {
+		return numeralFlats(key && romanNumeral({
+			root,
+			quality: "maj"
+		}, key)?.numeral, key);
+	}
+	/**
 	* The analysis written as soundscape's ground truth for a recording, so a loop the player has
 	* checked or corrected can be scored as a labelled recording (`npm run eval:loops`). Built the way
 	* `guitarSetTruth` builds GuitarSet's: Harte labels, numerals by soundscape's rules, no-chord spans
-	* left out, and the loop's end listed as its closing beat and bar line. The host fills in `id` and `title`.
+	* left out, and the loop's end listed as its closing beat and bar line. The host fills in `id`
+	* and `title`.
 	*/
 	function loopTruth(analysis, duration) {
 		const keys = (analysis.keys ?? []).map((k) => ({
@@ -2198,13 +2218,13 @@ var LoopCore = (function(exports) {
 	}
 	/**
 	* Every chord the player can set, each root with each quality soundscape knows, named as the
-	* analysis names chords in the key `tonic` `mode`.
+	* analysis names chords in the key `tonic` `mode` (Eb, Ab and Bb in C major; F# in C major too).
 	*/
 	function chordNames(tonic, mode) {
-		const flats = usesFlats({
+		const key = {
 			tonic,
 			tonality: tonalityOf(mode)
-		});
+		};
 		const qualities = Object.keys(CHORD_INTERVALS);
 		return JSON.stringify(Array.from({ length: 12 }, (_, root) => qualities.map((quality) => ({
 			root,
@@ -2212,7 +2232,7 @@ var LoopCore = (function(exports) {
 			name: chordName({
 				root,
 				quality
-			}, flats)
+			}, rootFlats(root, key))
 		}))).flat());
 	}
 	exports.analyze = analyze;

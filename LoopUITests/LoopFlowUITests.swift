@@ -250,6 +250,23 @@ final class LoopFlowUITests: XCTestCase {
         XCTAssertTrue(element("card-title").waitForExistence(timeout: 3))
     }
 
+    /// Roots out of the key read as their numerals spell them: Eb, Ab and Bb in C major, and F#.
+    /// A borrowed Ab set by the player reads the same on the chord.
+    func testRootsOutOfTheKeyAreSpelledByTheirNumeral() throws {
+        recordDemoLoop()
+        element("chord-3").tap()
+        XCTAssertTrue(element("chord-sheet").waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["root-3"].label, "Eb")
+        XCTAssertEqual(app.buttons["root-6"].label, "F#")
+        XCTAssertEqual(app.buttons["root-8"].label, "Ab")
+        XCTAssertEqual(app.buttons["root-10"].label, "Bb")
+        app.buttons["chord-sheet-done"].tap()
+        XCTAssertTrue(element("chord-sheet").waitForNonExistence(timeout: 5))
+
+        setChord(3, root: 8, quality: "maj")
+        XCTAssertTrue(element("chord-3").label.hasPrefix("Ab,"), element("chord-3").label)
+    }
+
     /// Two chords set to D and Em point to G major, which the panel then offers.
     func testCorrectedChordsSuggestAKey() throws {
         recordDemoLoop()

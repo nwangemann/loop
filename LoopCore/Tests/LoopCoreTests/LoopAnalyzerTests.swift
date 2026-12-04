@@ -203,6 +203,36 @@ import Testing
         #expect(inF.first { $0.root == 10 && $0.quality == "maj" }?.name == "Bb")
     }
 
+    /// A root out of the key is spelled as its numeral is: bIII, bVI and bVII in C take flats,
+    /// #IV takes a sharp, whatever the quality.
+    @Test func spellsRootsOutOfTheKeyByTheirNumeral() async throws {
+        let analyzer = try LoopAnalyzer()
+        let inC = try await analyzer.chordNames(in: .init(tonic: 0, mode: "major"))
+        func name(_ names: [ChordName], _ root: Int, _ quality: String) -> String? {
+            names.first { $0.root == root && $0.quality == quality }?.name
+        }
+        #expect(name(inC, 1, "maj") == "Db")
+        #expect(name(inC, 3, "maj") == "Eb")
+        #expect(name(inC, 6, "dim") == "F#°")
+        #expect(name(inC, 8, "maj") == "Ab")
+        #expect(name(inC, 10, "7") == "Bb7")
+        let inAMinor = try await analyzer.chordNames(in: .init(tonic: 9, mode: "minor"))
+        #expect(name(inAMinor, 10, "maj") == "Bb")
+        #expect(name(inAMinor, 4, "7") == "E7")
+        #expect(name(inAMinor, 8, "dim") == "G#°")
+    }
+
+    /// A borrowed chord in the analysis reads as the picker writes it: Ab in C, not G#.
+    @Test func namesABorrowedChordWithFlats() async throws {
+        let analyzer = try LoopAnalyzer()
+        let features = Signal.loopFeatures(fixtureLoop)
+        let detected = try await analyzer.analyze(features)
+        let corrections = Corrections(chords: [try fix(detected, 3, root: 8, quality: "maj")])
+        let analysis = try await analyzer.analyze(features, corrections: corrections)
+        #expect(analysis.keys?.first?.name == "C major")
+        #expect(analysis.chords?.map(\.name) == ["C", "G", "Am", "Ab"])
+    }
+
     @Test func namesATempoReading() {
         let reading = LoopAnalysis.TempoCandidate(beats: 16, bars: 4, beatsPerBar: 4, bpm: 119.6, score: 1)
         #expect(reading.label == "120 BPM · 4 bars of 4")

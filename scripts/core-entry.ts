@@ -14,9 +14,9 @@ import {
 } from '@SOUNDSCAPE@/src/core/correction.ts';
 import { keyName, MODES, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
 import { explain, keyLabel, rivalKeyNote } from '@SOUNDSCAPE@/src/core/explain.ts';
-import { romanNumeral, tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
+import { keyAt, romanNumeral, tonalityOf, type KeyOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
 import type { GroundTruth, TimedChord } from '@SOUNDSCAPE@/src/testset/score.ts';
-import { chordName, noteName, usesFlats } from '@SOUNDSCAPE@/src/core/spelling.ts';
+import { chordName, noteName, numeralFlats, usesFlats } from '@SOUNDSCAPE@/src/core/spelling.ts';
 
 interface FlatFeatures {
   readonly length: number;
@@ -85,7 +85,11 @@ export function analyze(
         note: rivalKeyNote(k),
       },
     })),
-    chords: analysis.chords?.map((c) => ({ ...c, name: chordName(c.chord, flats) })),
+    chords: analysis.chords?.map((c) => {
+      const segment = keyAt(analysis.keys ?? [], (c.start + c.end) / 2);
+      const at = segment && { tonic: segment.tonic, tonality: tonalityOf(segment.mode) };
+      return { ...c, name: chordName(c.chord, c.chord ? rootFlats(c.chord.root, at) : flats) };
+    }),
     explanations: explain(analysis).map((e) => {
       const card = cardFor(e);
       return {
@@ -105,7 +109,7 @@ export function analyze(
             numeral: c.numeral,
             name: chordName(
               c.chord,
-              usesFlats({ tonic: c.key.tonic, tonality: tonalityOf(c.key.mode) }),
+              numeralFlats(c.numeral, { tonic: c.key.tonic, tonality: tonalityOf(c.key.mode) }),
             ),
             beats: c.beats,
           })),
@@ -113,6 +117,16 @@ export function analyze(
       };
     }),
   });
+}
+
+/**
+ * Whether a chord on `root` is written with flats in `key`: as the accidental of its numeral there
+ * says (bVI in C is Ab, #IV is F#), or else as the key is written. soundscape's chord timeline
+ * spells chords the same way. Taken from the root alone, so a root reads the same whatever the
+ * quality, in the analysis and in the chord picker.
+ */
+function rootFlats(root: number, key: KeyOf | undefined): boolean {
+  return numeralFlats(key && romanNumeral({ root, quality: 'maj' }, key)?.numeral, key);
 }
 
 /**
@@ -191,14 +205,14 @@ export function keyNames(): string {
 
 /**
  * Every chord the player can set, each root with each quality soundscape knows, named as the
- * analysis names chords in the key `tonic` `mode`.
+ * analysis names chords in the key `tonic` `mode` (Eb, Ab and Bb in C major; F# in C major too).
  */
 export function chordNames(tonic: number, mode: Mode): string {
-  const flats = usesFlats({ tonic, tonality: tonalityOf(mode) });
+  const key = { tonic, tonality: tonalityOf(mode) };
   const qualities = Object.keys(CHORD_INTERVALS) as ChordQuality[];
   return JSON.stringify(
     Array.from({ length: 12 }, (_, root) =>
-      qualities.map((quality) => ({ root, quality, name: chordName({ root, quality }, flats) })),
+      qualities.map((quality) => ({ root, quality, name: chordName({ root, quality }, rootFlats(root, key)) })),
     ).flat(),
   );
 }
