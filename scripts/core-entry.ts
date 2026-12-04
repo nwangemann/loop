@@ -3,7 +3,7 @@
 import { analyzeLoopFeatures, type LoopOptions } from '@SOUNDSCAPE@/src/core/loop.ts';
 import type { ChordEstimate } from '@SOUNDSCAPE@/src/core/analysis.ts';
 import { cardFor, exampleChords } from '@SOUNDSCAPE@/src/core/cards.ts';
-import { CHORD_INTERVALS, type ChordQuality } from '@SOUNDSCAPE@/src/core/chord.ts';
+import { CHORD_INTERVALS, chordLabel, type ChordQuality } from '@SOUNDSCAPE@/src/core/chord.ts';
 import { isLowConfidence } from '@SOUNDSCAPE@/src/core/confidence.ts';
 import {
   correctChord,
@@ -12,9 +12,10 @@ import {
   suggestKey,
   type KeyChoice,
 } from '@SOUNDSCAPE@/src/core/correction.ts';
-import { MODES, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
+import { keyName, MODES, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
 import { explain, keyLabel, rivalKeyNote } from '@SOUNDSCAPE@/src/core/explain.ts';
-import { tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
+import { romanNumeral, tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
+import type { GroundTruth, TimedChord } from '@SOUNDSCAPE@/src/testset/score.ts';
 import { chordName, noteName, usesFlats } from '@SOUNDSCAPE@/src/core/spelling.ts';
 
 interface FlatFeatures {
@@ -67,6 +68,7 @@ export function analyze(
   const suggestion = suggestKey(analysis);
   return JSON.stringify({
     ...analysis,
+    truth: loopTruth(analysis, features.length),
     keySuggestion: suggestion && {
       tonic: suggestion.tonic,
       mode: suggestion.mode,
@@ -111,6 +113,55 @@ export function analyze(
       };
     }),
   });
+}
+
+/**
+ * The analysis written as soundscape's ground truth for a recording, so a loop the player has
+ * checked or corrected can be scored as a labelled recording (`npm run eval:loops`). Built the way
+ * `guitarSetTruth` builds GuitarSet's: Harte labels, numerals by soundscape's rules, no-chord spans
+ * left out, and the loop's end listed as its closing beat and bar line. The host fills in `id`
+ * and `title`.
+ */
+function loopTruth(analysis: ReturnType<typeof analyzeLoopFeatures>, duration: number): GroundTruth {
+  const keys = (analysis.keys ?? []).map((k) => ({
+    start: k.start,
+    end: k.end,
+    name: keyName({ tonic: k.tonic, mode: k.mode }),
+    tonic: k.tonic,
+    mode: k.mode,
+  }));
+  const sounding = (analysis.chords ?? []).flatMap((c) =>
+    c.chord ? [{ start: c.start, end: c.end, chord: c.chord }] : [],
+  );
+  const chords: TimedChord[] = sounding.map((c, i) => {
+    const key = keys.find((k) => k.start <= c.start && c.start < k.end) ?? keys[0];
+    const numeral =
+      key && romanNumeral(c.chord, { tonic: key.tonic, tonality: tonalityOf(key.mode) }, sounding[i + 1]?.chord);
+    return {
+      start: c.start,
+      end: c.end,
+      label: chordLabel(c.chord),
+      root: c.chord.root,
+      quality: c.chord.quality,
+      numeral: numeral?.numeral ?? '',
+      key: key?.name ?? '',
+    };
+  });
+  return {
+    id: '',
+    title: '',
+    style: 'loop',
+    bpm: analysis.tempo ?? 0,
+    beatsPerBar: analysis.beatsPerBar ?? 4,
+    beatAudible: true,
+    duration,
+    // The loop's end is the next bar line (the loop repeats from there), and soundscape cuts
+    // loops between labelled bar lines: listing it lets a whole loop be scored at its length.
+    beats: [...(analysis.beats ?? []), duration],
+    downbeats: [...(analysis.downbeats ?? []), duration],
+    keys,
+    chords,
+  };
 }
 
 /** The analysis with the player's chords and key, numerals and cadences counted from them. */

@@ -116,6 +116,8 @@ public struct LoopAnalysis: Codable, Sendable, Equatable {
     /// A neighbour key the player's corrected chords fit better than the key shown; it takes at
     /// least two corrected chords.
     public let keySuggestion: KeyName?
+    /// The analysis as soundscape's ground truth, for sharing beside the loop's audio.
+    public let truth: LoopLabels?
 
     /// Bars a loop needs before its key is worth trusting. Measured in soundscape (ADR 0026): at
     /// 8 bars the key or a close relative is found 91% of the time.

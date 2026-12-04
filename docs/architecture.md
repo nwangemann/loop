@@ -32,6 +32,8 @@ See [ADR 0003](adr/0003-saved-loops.md). `LoopLibrary` owns a SwiftData `ModelCo
 
 Opening a saved loop clears whatever plays, reads the file, plays it, recomputes the features, and runs the theory twice: once letting soundscape choose the reading (so the tempo menu has its readings) and once with the saved reading, both with the saved corrections. Nothing of the analysis is stored. A loop replaced while its features are being worked out is dropped by a counter of loops started. Deleting a row removes its file and its record; a loop that is playing goes on, unsaved.
 
+**Sharing** ([ADR 0004](adr/0004-sharing-a-loop.md)). The bundle's entry point adds `truth` to every analysis: the analysis, corrections applied, in the shape of soundscape's `GroundTruth` (built as soundscape builds GuitarSet's: Harte labels, numerals from `romanNumeral`, no-chord spans left out), with the loop's end added as its closing beat and bar line so soundscape's evaluation can cut the whole loop at its own length. `LoopLabels` decodes it, and `SavedLoop` keeps the latest copy with the rest of its summary. The share buttons are `ShareLink`s over two file URLs that `LoopLibrary.shareFiles` lays out in `tmp/Share/<id>/`: the WAV hard-linked under the loop's share name ("C major 120 BPM 2026-12-04.wav", made again only when the name changes) and the labels written beside it with that name as their `id`. The app sends nothing itself.
+
 With `-inMemoryStore 1` the store is in memory and the files go to a scratch folder, so UI tests start empty.
 
 ## Interruptions and routes

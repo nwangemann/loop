@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sharing a loop: a share button on the saved playing loop and on each row of Loops opens the system's share sheet with the loop as a WAV and its labels as JSON in soundscape's ground-truth format, both named after the loop ("C major 120 BPM 2026-12-04"). The labels carry the corrections, so a checked loop can be scored by soundscape's loop evaluation. The project rule becomes "audio leaves the device only when the person shares it" ([ADR 0004](docs/adr/0004-sharing-a-loop.md)). Once saved, the Save button shrinks to a tick.
+
 - Saved loops: "Save" keeps the playing loop as a WAV with its tempo reading and corrections (SwiftData for the records, [ADR 0003](docs/adr/0003-saved-loops.md)); "Loops" lists them newest first with key, tempo and chords, opens one to play and re-read it as it was left, and deletes with a swipe. Corrections made after saving are kept. `LoopFile` writes and reads loops sample for sample. `-inMemoryStore 1` gives UI tests an empty store.
 
 - Chord correction: the chord sheet gains a picker (root, then major, minor, 7 or another quality, or no chord) above the teaching card, a Done button, and "Use detected chord". A corrected chord is underlined in the chord row; the numerals, explanations and cards follow it, and it holds across tempo readings. Two corrected chords that fit a neighbouring key better bring up "Your chords fit G major better" with a button to take it. Equal neighbouring chords share one numeral.

@@ -23,6 +23,8 @@ final class SavedLoop {
     var keyName: String?
     var tempo: Double?
     var chordNames: [String]
+    /// JSON of the latest `LoopLabels`, shared beside the audio (ADR 0004).
+    var labels: Data?
 
     init(id: UUID = UUID(), created: Date = .now, fileName: String, duration: Double) {
         self.id = id
@@ -41,6 +43,15 @@ final class SavedLoop {
         keyName = analysis.keys?.first?.name
         tempo = analysis.tempo
         chordNames = (analysis.chords ?? []).map(\.name)
+        labels = analysis.truth.flatMap { try? JSONEncoder().encode($0) }
+    }
+
+    /// "C major 120 BPM 2026-12-04": what a shared copy is called.
+    var shareName: String {
+        let tempo = tempo.map { "\(Int($0.rounded())) BPM" }
+        let date = created.formatted(.iso8601.year().month().day())
+        return [keyName, tempo, date].compactMap(\.self).joined(separator: " ")
+            .replacingOccurrences(of: "/", with: "-")
     }
 
     var savedCorrections: Corrections {
@@ -93,7 +104,37 @@ final class LoopLibrary {
         try? context.save()
     }
 
+    /// What the share sheet sends for `loop`: its audio and, when it has them, its labels, under
+    /// its share name, in a temporary folder of its own. The audio is linked, not copied, and is
+    /// only made again when the name changes; the labels are rewritten each time. Nothing is sent
+    /// by the app: the system's sheet sends them where the player chooses (ADR 0004).
+    func shareFiles(for loop: SavedLoop) -> [URL] {
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory
+            .appendingPathComponent("Share", isDirectory: true)
+            .appendingPathComponent(loop.id.uuidString, isDirectory: true)
+        let name = loop.shareName
+        let audio = folder.appendingPathComponent("\(name).wav")
+        if !manager.fileExists(atPath: audio.path) {
+            try? manager.removeItem(at: folder)
+            try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            if (try? manager.linkItem(at: url(of: loop), to: audio)) == nil {
+                try? manager.copyItem(at: url(of: loop), to: audio)
+            }
+        }
+        var files = [audio]
+        if let data = loop.labels,
+            let labels = try? JSONDecoder().decode(LoopLabels.self, from: data),
+            let json = try? labels.json(named: name)
+        {
+            let url = folder.appendingPathComponent("\(name).json")
+            if (try? json.write(to: url)) != nil { files.append(url) }
+        }
+        return files
+    }
+
     func commit() {
         try? context.save()
     }
 }
+

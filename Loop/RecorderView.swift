@@ -64,8 +64,19 @@ struct RecorderView: View {
                         model.save()
                     }
                     .lineLimit(1)
+                    // Once saved, a tick is enough, and leaves room for Share.
+                    .labelStyle(SavedLabelStyle(iconOnly: saved))
                     .disabled(saved)
                     .accessibilityIdentifier("save-loop")
+                    if let library = model.library, let savedLoop = model.savedLoop {
+                        ShareLink(items: library.shareFiles(for: savedLoop)) { file in
+                            SharePreview(file.lastPathComponent)
+                        } label: {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityIdentifier("share-loop")
+                    }
                 }
                 Button("Loops", systemImage: "list.bullet") { showsLoops = true }
                     .labelStyle(.iconOnly)
@@ -425,6 +436,19 @@ private struct AnalysisPanel: View {
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .accessibilityIdentifier("analysis-time")
+        }
+    }
+}
+
+/// Title and icon, or only the icon (the title stays the accessibility label).
+private struct SavedLabelStyle: LabelStyle {
+    let iconOnly: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly {
+            IconOnlyLabelStyle().makeBody(configuration: configuration)
+        } else {
+            TitleAndIconLabelStyle().makeBody(configuration: configuration)
         }
     }
 }

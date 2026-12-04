@@ -17,7 +17,7 @@ Native iOS looper that names the music theory of what you play: tap to start a l
 - Swift 6 strict concurrency: no `@unchecked Sendable`, no `nonisolated(unsafe)` without a comment saying why. Closures the audio engine calls on its own threads are built in `nonisolated` functions.
 - No dependency without an ADR in `docs/adr/`.
 - Every view the simulator needs to find gets an `accessibilityIdentifier`.
-- Audio never leaves the device. No network calls.
+- Audio leaves the device only when the person shares it. No network calls.
 - Conventional Commits. Process notes (plans, handoffs, reviews) live in `dev/`, which is git-ignored. Committed files never link into it.
 
 See `.claude/skills/loop-dev/SKILL.md` for how to build, run and verify.

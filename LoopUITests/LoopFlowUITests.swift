@@ -112,6 +112,43 @@ final class LoopFlowUITests: XCTestCase {
         expect(app.buttons["save-loop"], toRead: "Saved")
     }
 
+    /// A saved loop can be shared, playing or from the list: the share button opens the system's
+    /// share sheet, and nothing is sent until the player picks where.
+    func testSharingASavedLoop() throws {
+        recordDemoLoop()
+        XCTAssertFalse(element("share-loop").exists, "an unsaved loop has no share button")
+        app.buttons["save-loop"].tap()
+        let share = element("share-loop")
+        XCTAssertTrue(share.waitForExistence(timeout: 5))
+        share.tap()
+        expectShareSheet()
+
+        let button = app.buttons["loop-button"]
+        expect(button, toRead: "Clear loop")
+        tapLoopButton()
+        expect(button, toRead: "Start loop")
+        app.buttons["loops-button"].tap()
+        let rowShare = element("share-loop-0")
+        XCTAssertTrue(rowShare.waitForExistence(timeout: 5))
+        rowShare.tap()
+        expectShareSheet()
+    }
+
+    private func expectShareSheet(file: StaticString = #filePath, line: UInt = #line) {
+        let sheet = app.otherElements["ActivityListView"]
+        if !sheet.waitForExistence(timeout: 10) {
+            print(app.debugDescription)
+            XCTFail("no share sheet", file: file, line: line)
+            return
+        }
+        // Close it without sending anything.
+        // Swipe the sheet itself: a swipe on the app starts at the screen's centre, on the loop
+        // button, and clears the loop.
+        let close = app.buttons["Close"].exists ? app.buttons["Close"] : app.buttons["Cancel"]
+        if close.exists { close.tap() } else { sheet.swipeDown(velocity: .fast) }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), file: file, line: line)
+    }
+
     /// Any key can be chosen from the menu.
     func testChoosingAnyKey() throws {
         recordDemoLoop()

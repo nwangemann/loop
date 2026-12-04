@@ -10,9 +10,30 @@ var LoopCore = (function(exports) {
 		tightness: 100
 	};
 	// src/core/pitch.ts
+	/** Pitch-class names, sharps only; index is the pitch class (C = 0). */
+	const PITCH_CLASS_NAMES = [
+		"C",
+		"C#",
+		"D",
+		"D#",
+		"E",
+		"F",
+		"F#",
+		"G",
+		"G#",
+		"A",
+		"A#",
+		"B"
+	];
 	/** Pitch class 0–11 of a MIDI note, rounding to the nearest semitone; works for negative notes. */
 	function pitchClass(midi) {
 		return (Math.round(midi) % 12 + 12) % 12;
+	}
+	/** Name of a pitch class (any integer, wrapped into 0–11). */
+	function pitchClassName(pc) {
+		const name = PITCH_CLASS_NAMES[pitchClass(pc)];
+		if (name === void 0) throw new RangeError(`Not a pitch class: ${pc}`);
+		return name;
 	}
 	const LETTER_PITCH_CLASS = {
 		C: 0,
@@ -965,6 +986,10 @@ var LoopCore = (function(exports) {
 			mode
 		};
 	}
+	/** Name a key with sharps, e.g. "F# major". */
+	function keyName(key) {
+		return `${pitchClassName(key.tonic)} ${key.mode}`;
+	}
 	// src/core/roman.ts
 	const NUMERALS = [
 		"i",
@@ -1366,6 +1391,10 @@ var LoopCore = (function(exports) {
 			10
 		]
 	};
+	/** Harte label such as "C:maj", "A:min" or "D:7" (roots spelled with sharps). */
+	function chordLabel(chord) {
+		return `${pitchClassName(chord.root)}:${chord.quality}`;
+	}
 	/** Whether two chords are the same root and quality; two "no chord"s (null) are the same too. */
 	function sameChord(a, b) {
 		return a === null || b === null ? a === b : a.root === b.root && a.quality === b.quality;
@@ -2008,7 +2037,7 @@ var LoopCore = (function(exports) {
 		const rank = (e) => e.kind === "key" || e.kind === "modulation" ? 0 : 1;
 		return out.toSorted((a, b) => rank(a) - rank(b) || (a.at[0]?.start ?? 0) - (b.at[0]?.start ?? 0) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 	}
-	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.7QybSgLKsD/entry.ts
+	// ../../../../private/var/folders/7l/jj_hjjzj1qn0bl4b9hk5kxnc0000gn/T/tmp.9fQefQPY0s/entry.ts
 	/**
 	* Analyse a loop from features computed by the host, and add what the host shows but must not
 	* work out itself: chord and key names spelled with flats or sharps as the key asks, whether the
@@ -2038,6 +2067,7 @@ var LoopCore = (function(exports) {
 		const suggestion = suggestKey(analysis);
 		return JSON.stringify({
 			...analysis,
+			truth: loopTruth(analysis, features.length),
 			keySuggestion: suggestion && {
 				tonic: suggestion.tonic,
 				mode: suggestion.mode,
@@ -2083,6 +2113,58 @@ var LoopCore = (function(exports) {
 				};
 			})
 		});
+	}
+	/**
+	* The analysis written as soundscape's ground truth for a recording, so a loop the player has
+	* checked or corrected can be scored as a labelled recording (`npm run eval:loops`). Built the way
+	* `guitarSetTruth` builds GuitarSet's: Harte labels, numerals by soundscape's rules, no-chord spans
+	* left out, and the loop's end listed as its closing beat and bar line. The host fills in `id` and `title`.
+	*/
+	function loopTruth(analysis, duration) {
+		const keys = (analysis.keys ?? []).map((k) => ({
+			start: k.start,
+			end: k.end,
+			name: keyName({
+				tonic: k.tonic,
+				mode: k.mode
+			}),
+			tonic: k.tonic,
+			mode: k.mode
+		}));
+		const sounding = (analysis.chords ?? []).flatMap((c) => c.chord ? [{
+			start: c.start,
+			end: c.end,
+			chord: c.chord
+		}] : []);
+		const chords = sounding.map((c, i) => {
+			const key = keys.find((k) => k.start <= c.start && c.start < k.end) ?? keys[0];
+			const numeral = key && romanNumeral(c.chord, {
+				tonic: key.tonic,
+				tonality: tonalityOf(key.mode)
+			}, sounding[i + 1]?.chord);
+			return {
+				start: c.start,
+				end: c.end,
+				label: chordLabel(c.chord),
+				root: c.chord.root,
+				quality: c.chord.quality,
+				numeral: numeral?.numeral ?? "",
+				key: key?.name ?? ""
+			};
+		});
+		return {
+			id: "",
+			title: "",
+			style: "loop",
+			bpm: analysis.tempo ?? 0,
+			beatsPerBar: analysis.beatsPerBar ?? 4,
+			beatAudible: true,
+			duration,
+			beats: [...analysis.beats ?? [], duration],
+			downbeats: [...analysis.downbeats ?? [], duration],
+			keys,
+			chords
+		};
 	}
 	/** The analysis with the player's chords and key, numerals and cadences counted from them. */
 	function applyCorrections(analysis, corrections) {

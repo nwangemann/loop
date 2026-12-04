@@ -12,7 +12,7 @@ Status: an early build. One screen, one loop at a time; loops can be saved with 
 
 - **Breaks.** The app stops all audio when it leaves the screen, so it never listens unseen ([ADR 0002](docs/adr/0002-audio-stops-in-the-background.md)). A playing loop comes back from its start when you return, or when a call or a headphone change is over; a recording in progress is dropped with a message.
 
-Nothing is uploaded. There are no network calls.
+Nothing is uploaded, and there are no network calls. A loop leaves the phone only when you share it ([ADR 0004](docs/adr/0004-sharing-a-loop.md)).
 
 ## What to expect from the analysis
 
@@ -31,6 +31,8 @@ When the app hears a chord wrong, tap it and set the right one: a root and a cho
 ## Saved loops
 
 While a loop plays, "Save" keeps it: the audio, the tempo reading and your corrections. "Loops" lists what you saved, newest first, with key, tempo and chords; tap one to play it and read it again as you left it, swipe to delete it. Later corrections to a saved loop are kept too. Loops stay on the phone ([ADR 0003](docs/adr/0003-saved-loops.md)).
+
+The share button (on the playing loop once saved, and on each row of the list) opens the system's share sheet with two files named after the loop, such as "C major 120 BPM 2026-12-04": the loop as a WAV, and its labels as JSON in soundscape's ground-truth format (key, tempo, bars, chords with numerals, with your corrections). A loop you have checked is then a labelled recording that soundscape's loop evaluation can score; list the pair in a set's `index.json`.
 
 ## Teaching cards
 

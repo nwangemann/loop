@@ -1,7 +1,8 @@
 import SwiftData
 import SwiftUI
 
-/// The saved loops, newest first. A tap plays one; a swipe deletes it with its audio.
+/// The saved loops, newest first. A tap plays one; a swipe deletes it with its audio; the share
+/// button sends its WAV and labels through the system's share sheet.
 struct LoopsList: View {
     let model: RecorderModel
     @Query(sort: \SavedLoop.created, order: .reverse) private var loops: [SavedLoop]
@@ -17,14 +18,26 @@ struct LoopsList: View {
                 } else {
                     List {
                         ForEach(Array(loops.enumerated()), id: \.element.id) { index, loop in
-                            Button {
-                                model.open(loop)
-                                dismiss()
-                            } label: {
-                                row(loop)
+                            HStack {
+                                Button {
+                                    model.open(loop)
+                                    dismiss()
+                                } label: {
+                                    row(loop)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("loop-row-\(index)")
+                                if let library = model.library {
+                                    ShareLink(items: library.shareFiles(for: loop)) { file in
+                                        SharePreview(file.lastPathComponent)
+                                    } label: {
+                                        Label("Share", systemImage: "square.and.arrow.up")
+                                    }
+                                    .labelStyle(.iconOnly)
+                                    .buttonStyle(.borderless)
+                                    .accessibilityIdentifier("share-loop-\(index)")
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("loop-row-\(index)")
                         }
                         .onDelete { offsets in
                             for index in offsets { model.delete(loops[index]) }
