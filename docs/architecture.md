@@ -84,4 +84,4 @@ Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G
 - Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
 - Interruptions, headphones and Bluetooth routes are handled in code but only the background path and a simulated media services reset are tested (in the simulator); calls, route changes, Bluetooth and a real reset need a phone.
 - One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
-- Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.
+- Loops of bar counts other than 1, 2, 3, 4, 8 or 16 are read as the nearest fit. Twelve beats are read as 3 bars of 4 rather than 4 bars of 3: both give the same tempo, and only a weight against readings in 3 separates them, so four bars of a waltz show the wrong bar lines until the reading is changed in the tempo menu (if it is among the four shown).

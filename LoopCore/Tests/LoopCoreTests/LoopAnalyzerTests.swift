@@ -243,9 +243,9 @@ import Testing
     @Test func listsTheFixtureLoopsReadingsBestFirst() async throws {
         let analysis = try await LoopAnalyzer().analyze(Signal.loopFeatures(fixtureLoop))
         let labels = analysis.tempoCandidates.prefix(4).map(\.label)
-        #expect(Array(labels.prefix(2)) == ["120 BPM · 4 bars of 4", "60 BPM · 2 bars of 4"])
-        // These two score almost the same; their order is not part of the contract.
-        #expect(Set(labels.dropFirst(2)) == ["180 BPM · 8 bars of 3", "90 BPM · 4 bars of 3"])
+        // Three bars of 4 share 4 bars of 3's beat count and outscore it (readings in 3 are
+        // weighted down), which pushes 4 bars of 3 out of the first four.
+        #expect(labels == ["120 BPM · 4 bars of 4", "60 BPM · 2 bars of 4", "90 BPM · 3 bars of 4", "180 BPM · 8 bars of 3"])
     }
 
     @Test func takesTheBeatCountFromThePlayer() async throws {

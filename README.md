@@ -16,10 +16,10 @@ Nothing is uploaded, and there are no network calls. A loop leaves the phone onl
 
 ## What to expect from the analysis
 
-Measured in soundscape on 900 loops cut from solo-guitar recordings and degraded to stand in for a phone microphone:
+Measured in soundscape on 1,260 loops of 2, 3, 4 and 8 bars cut from solo-guitar recordings and degraded to stand in for a phone microphone:
 
 - Chords: about three quarters of the time right (major or minor).
-- Tempo: right at the first reading 85% of the time, and one of the first two 96%. Tap the tempo for a menu of the loop's best readings (such as "60 BPM · 2 bars of 4" or "90 BPM · 4 bars of 3"); "Half time" and "Double time" reach readings outside it.
+- Tempo: right at the first reading 82% of the time, and one of the first two 94%. Tap the tempo for a menu of the loop's best readings (such as "60 BPM · 2 bars of 4" or "90 BPM · 3 bars of 4"); "Half time" and "Double time" reach readings outside it. Bar lines land right 91% of the time.
 - Key: unreliable on short loops. Under 8 bars a loop often does not say which key it is in; at 8 bars the key or a close relative is found 91% of the time. So the app marks the key as a guess on loops under 8 bars, or when another key fits almost as well, and a tap on it names that other key. You can take that key in one tap, or choose any major or minor key; the numerals and teaching cards follow the key you set, and it stays when you change the tempo reading.
 
 Not yet measured: recordings from a real phone in a real room, and instruments other than guitar.

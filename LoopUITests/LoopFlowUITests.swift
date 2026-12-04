@@ -192,6 +192,19 @@ final class LoopFlowUITests: XCTestCase {
     }
 
     /// Any key can be chosen from the menu.
+    /// Three bars of 4 read as three bars at the tempo played, not four bars of 3.
+    func testAThreeBarLoop() throws {
+        recordDemoLoop(bars: 3)
+        expect(element("tempo"), toRead: "120 BPM")
+        for (index, name) in ["C", "G", "Am"].enumerated() {
+            XCTAssertTrue(element("chord-\(index)").label.hasPrefix(name), element("chord-\(index)").label)
+        }
+        XCTAssertFalse(element("chord-3").exists)
+
+        element("tempo-menu").tap()
+        XCTAssertTrue(app.buttons["120 BPM · 3 bars of 4"].waitForExistence(timeout: 3))
+    }
+
     func testChoosingAnyKey() throws {
         recordDemoLoop()
         let key = app.buttons["key"]
@@ -218,7 +231,7 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("tempo"), toRead: "60 BPM")
 
         menu.tap()
-        app.buttons["90 BPM · 4 bars of 3"].tap()
+        app.buttons["90 BPM · 3 bars of 4"].tap()
         expect(element("tempo"), toRead: "90 BPM")
     }
 

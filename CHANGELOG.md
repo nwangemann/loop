@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Three-bar loops: the analysis (soundscape `5f14956`) reads loops of 3 bars, so C G Am in three bars of 4 reads as 3 bars at the tempo played instead of 4 bars of 3. On soundscape's loop evaluation (GuitarSet, phone condition) 3-bar loops' bar lines go from 31% to 87% right; 2 and 4-bar loops lose a few points. A four-bar loop's tempo menu now offers "90 BPM · 3 bars of 4" where it offered "4 bars of 3".
+
 - The Save button's label style applies the system styles instead of calling their `makeBody`, which read the environment outside a view and logged a SwiftUI runtime warning on every loop.
 
 - Bluetooth headphones and media services resets: the loop plays on Bluetooth (A2DP) headphones while the phone's own microphone listens; the hands-free profile is not used, because its microphone is telephone quality. When the system's audio server restarts, the app builds a new audio engine and player, sets the session up again and plays the loop from its start; a recording in progress is dropped, as in any break. Debug builds take the Darwin notification `app.loop.Loop.resetMediaServices` as a reset, so a test can produce one.
