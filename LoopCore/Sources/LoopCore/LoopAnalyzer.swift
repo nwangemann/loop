@@ -1,0 +1,64 @@
+import Foundation
+import JavaScriptCore
+
+/// Runs the theory half of soundscape's loop analysis (tempo readings, chords, key, Roman
+/// numerals) in JavaScriptCore, from features computed natively by `Signal`. The bundled script
+/// is soundscape's own TypeScript, built by `scripts/build-core.sh`.
+public actor LoopAnalyzer {
+    public enum Failure: Error, Equatable {
+        case scriptMissing
+        case script(String)
+    }
+
+    private let context: JSContext
+    private let core: JSValue
+
+    public init() throws {
+        guard let url = Bundle.module.url(forResource: "loopcore", withExtension: "js"),
+            let source = try? String(contentsOf: url, encoding: .utf8),
+            let context = JSContext()
+        else { throw Failure.scriptMissing }
+        context.evaluateScript(source, withSourceURL: url)
+        guard context.exception == nil, let core = context.objectForKeyedSubscript("LoopCore"),
+            core.hasProperty("analyze")
+        else { throw Failure.script(context.exception?.toString() ?? "LoopCore.analyze is missing") }
+        self.context = context
+        self.core = core
+    }
+
+    /// Analyse a loop from its features. `beats` and `beatsPerBar` override the tempo reading,
+    /// as when the player halves or doubles the beat.
+    public func analyze(_ features: LoopFeatures, beats: Int? = nil, beatsPerBar: Int? = nil) throws -> LoopAnalysis {
+        let input: [String: Any] = [
+            "length": features.length,
+            "chroma": try typedArray(features.chroma.values),
+            "chromaHop": features.chroma.hop,
+            "onsets": try typedArray(features.onsets.values),
+            "onsetHop": features.onsets.hop,
+        ]
+        var options: [String: Any] = [:]
+        if let beats { options["beats"] = beats }
+        if let beatsPerBar { options["beatsPerBar"] = beatsPerBar }
+
+        context.exception = nil
+        let result = core.invokeMethod("analyze", withArguments: [input, options])
+        if let exception = context.exception { throw Failure.script(exception.toString()) }
+        guard let json = result?.toString()?.data(using: .utf8) else {
+            throw Failure.script("no result")
+        }
+        return try JSONDecoder().decode(LoopAnalysis.self, from: json)
+    }
+
+    /// A Float64Array holding a copy of `values`.
+    private func typedArray(_ values: [Double]) throws -> JSValue {
+        let ref = context.jsGlobalContextRef
+        var exception: JSValueRef?
+        guard let array = JSObjectMakeTypedArray(ref, kJSTypedArrayTypeFloat64Array, values.count, &exception),
+            exception == nil
+        else { throw Failure.script("could not allocate a typed array") }
+        if !values.isEmpty, let bytes = JSObjectGetTypedArrayBytesPtr(ref, array, &exception) {
+            values.withUnsafeBytes { bytes.copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        }
+        return JSValue(jsValueRef: array, in: context)
+    }
+}

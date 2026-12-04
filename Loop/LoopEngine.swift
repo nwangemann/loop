@@ -1,0 +1,110 @@
+import AVFAudio
+import LoopCore
+
+/// The audio side of the app: listens to the microphone all the time it is on screen, cuts a
+/// loop out of what it heard between two taps, and plays the loop back without a gap.
+@MainActor
+final class LoopEngine {
+    enum Source {
+        case microphone
+        /// A built-in progression in place of the microphone (`-demoInput 1`).
+        case demo
+    }
+
+    enum Failure: Error {
+        case microphoneDenied
+        case nothingRecorded
+    }
+
+    let source: Source
+    private let engine = AVAudioEngine()
+    private lazy var player = LoopPlayer(engine: engine)
+    private var capture: CaptureBuffer?
+    /// Seconds between a sound reaching the microphone and its samples being stamped.
+    private var inputLatency = 0.0
+    private var prepared = false
+
+    init(source: Source) {
+        self.source = source
+    }
+
+    /// Seconds on the clock the audio hardware stamps its buffers with.
+    func now() -> Double {
+        AVAudioTime.seconds(forHostTime: mach_absolute_time())
+    }
+
+    /// Ask for the microphone, set the session up for music, and start listening.
+    func prepare() async throws {
+        guard !prepared else { return }
+        let session = AVAudioSession.sharedInstance()
+        switch source {
+        case .demo:
+            try session.setCategory(.playback)
+            try session.setActive(true)
+        case .microphone:
+            guard await AVAudioApplication.requestRecordPermission() else { throw Failure.microphoneDenied }
+            // Measurement mode turns off the gain control and voice processing that would
+            // reshape the music.
+            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker])
+            try session.setActive(true)
+            inputLatency = session.inputLatency
+            let format = engine.inputNode.outputFormat(forBus: 0)
+            let capture = CaptureBuffer(sampleRate: format.sampleRate)
+            self.capture = capture
+            engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.tap(into: capture))
+        }
+        // The mixer must exist before the engine starts, or there is nothing to render.
+        _ = engine.mainMixerNode
+        try engine.start()
+        prepared = true
+    }
+
+    /// The tap runs on an audio thread, so it is built outside the main actor.
+    private nonisolated static func tap(into capture: CaptureBuffer) -> AVAudioNodeTapBlock {
+        { buffer, when in
+            guard let channel = buffer.floatChannelData?[0] else { return }
+            capture.append(
+                UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)),
+                at: AVAudioTime.seconds(forHostTime: when.hostTime))
+        }
+    }
+
+    /// The loop between two taps (times from `now()`), cut at the note starts nearest them.
+    func cutLoop(from start: Double, to end: Double) throws -> Audio {
+        let recording: (samples: [Float], offset: Double)?
+        let sampleRate: Double
+        switch source {
+        case .microphone:
+            sampleRate = capture?.sampleRate ?? 48_000
+            recording = capture?.audio(from: start + inputLatency, to: end + inputLatency)
+        case .demo:
+            // The progression starts on the first tap; the second tap counts as landing on the
+            // nearest bar line, as a player's would.
+            sampleRate = 48_000
+            let bars = max(1, ((end - start) / DemoSource.bar).rounded())
+            let lead = 0.1
+            let silence = [Float](repeating: 0, count: Int(lead * sampleRate))
+            let music = DemoSource.samples(seconds: bars * DemoSource.bar + 0.2, sampleRate: sampleRate)
+            recording = (silence + music, lead)
+            return try cut(recording, sampleRate: sampleRate, length: bars * DemoSource.bar)
+        }
+        return try cut(recording, sampleRate: sampleRate, length: end - start)
+    }
+
+    private func cut(_ recording: (samples: [Float], offset: Double)?, sampleRate: Double, length: Double) throws -> Audio {
+        guard let recording,
+            let result = LoopCut().cut(
+                recording.samples, sampleRate: sampleRate,
+                from: recording.offset, to: recording.offset + length)
+        else { throw Failure.nothingRecorded }
+        return Audio(samples: result.samples, sampleRate: sampleRate)
+    }
+
+    func play(_ loop: Audio) {
+        player.play(loop)
+    }
+
+    func stop() {
+        player.stop()
+    }
+}

@@ -1,0 +1,15 @@
+# Process notes stay local
+/dev/
+
+# Xcode and Swift
+build/
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.swiftpm/
+
+# Misc
+.DS_Store
+.env*
+!.env.example

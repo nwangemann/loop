@@ -1,0 +1,37 @@
+# Architecture
+
+## Layers
+
+- `Loop/`: the app. `RecorderView` is the one screen; `RecorderModel` holds its state (idle, recording, looping) and runs the analysis; `LoopEngine` owns the audio session and engine.
+- `LoopCore/`: a Swift package with everything that is not UI. It builds and tests on the Mac.
+- `scripts/`: `check.sh` (tests and a simulator build), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs).
+
+## From tap to chords
+
+1. **Listening.** While the screen is up, a tap on the engine's input node appends microphone audio to `CaptureBuffer`, a lock-protected store of the last two minutes, stamped with the audio clock.
+2. **Two taps.** `RecorderModel` reads the audio clock at each tap. `LoopEngine.cutLoop` asks the buffer for the stretch between them (shifted by the session's input latency) with 100 ms before it.
+3. **Cutting.** `LoopCut` moves each tap to the note start nearest it: the level is the peak of each millisecond, a note start is where the next 15 ms rise most above the 15 ms before, and the cut goes 2 ms ahead of where the level first climbs a tenth of that rise. A tap with no clear note start within 60 ms stays where it is. The loop's last 10 ms then cross-fade into the audio just before its start, ending on the sample that preceded the first one, so the wrap continues the wave.
+4. **Playing.** `LoopPlayer` schedules the loop as one buffer with the `.loops` option on an `AVAudioPlayerNode`. A test renders this offline and checks the output is the loop repeated sample for sample.
+5. **Features.** `Signal.loopFeatures` (off the main thread) tiles the loop three times so everything reads across the seam, downsamples to about 12 kHz, and computes the chromagram (0.34 s Hann frames, a quarter-frame hop, notes C2 to B6 folded into 12 pitch classes) and the onset envelope (spectral flux, 512-sample frames every 128, detrended and scaled). FFTs and filtering use Accelerate.
+6. **Theory.** `LoopAnalyzer`, an actor holding a `JSContext`, passes the features to `LoopCore.analyze` in `loopcore.js` as typed arrays and decodes the JSON it returns into `LoopAnalysis`: ranked tempo readings, beats and bars, chords, one key with its rival, Roman numerals, and display names spelled for the key.
+
+## Shared analysis
+
+The theory code is soundscape's `analyzeLoopFeatures` and what it calls, unchanged. It is measured there against labelled recordings, and this app gets those results by running the same code.
+
+The signal features are implemented twice: in TypeScript in soundscape (which the measurements use) and in Swift here. `SignalParityTests` compare the two on a fixture loop: downsampled audio to 1e-6, chroma to 1e-5 of its peak, onsets to 1e-4. `LoopAnalyzerTests` check the end result equals soundscape's on the same loop. The reason for the split is speed; see [ADR 0001](adr/0001-native-signal-shared-theory.md).
+
+## Timing
+
+On an Apple M1 Pro, for a 16-second loop recorded at 48 kHz: features 36 ms, theory 9 ms (optimised build); 340 ms and 9 ms unoptimised. In the iOS Simulator a 6-second loop goes from second tap to chords on screen in about 130 ms (debug build). A phone has not been timed yet.
+
+## Demo input
+
+Launched with `-demoInput 1`, the engine takes its audio from `DemoSource` (C, G, Am, F, a bar each at 120 BPM) and never touches the microphone. The progression starts at the first tap and the second tap counts as landing on the nearest bar line. Cutting, playback and analysis are the real ones.
+
+## Known limits
+
+- Tap timing, input latency and the feel of the seam are untested on a phone; the simulator and the tests cover the logic, not the hardware.
+- One loop, one layer. Recording over a playing loop would capture the loop from the speaker.
+- The playhead on screen follows the wall clock from when playback was started, not the audio engine's sample position.
+- Loops of bar counts other than 1, 2, 4, 8 or 16 are read as the nearest fit.
