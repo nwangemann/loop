@@ -6,6 +6,13 @@ A looper for your phone that tells you what you just played. Tap on the first be
 
 Status: an early build. One screen, one loop at a time; loops can be saved with their corrections. Follows the system's light or dark appearance and text size.
 
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/playing-dark.png"><img src="docs/images/playing-light.png" alt="A four-bar loop of C, F, Fm, C playing: the ring of chords with the playhead on F, the key C major marked as a guess, 120 BPM, and the chord row with Roman numerals" width="300"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/card-dark.png"><img src="docs/images/card-light.png" alt="The chord sheet for Fm: iv borrowed from C minor, the chord picker, and the teaching card on borrowing a chord from the parallel key with its example progression" width="300"></picture>
+</p>
+
+Screenshots from the iOS Simulator with the built-in demo input (`-demoProgression borrowed`); they follow your light or dark setting.
+
 ## How it works
 
 - **Recording.** The app listens from the moment it opens, so the audio before your first tap is already there. Each tap moves to the note start nearest it (within 60 ms), and the last 10 ms of the loop cross-fade into the sound just before its start, so the seam does not click.
