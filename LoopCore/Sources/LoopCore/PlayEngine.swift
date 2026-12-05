@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 /// A change to the play engine small enough to make while it plays. Commands are plain values,
@@ -208,10 +209,9 @@ public struct PlayEngine: Sendable {
     /// Fill both buffers (the same length) with the next frames.
     public mutating func render(left: UnsafeMutableBufferPointer<Float>, right: UnsafeMutableBufferPointer<Float>) {
         let frames = min(left.count, right.count)
-        for index in 0..<frames {
-            left[index] = 0
-            right[index] = 0
-        }
+        guard frames > 0, let leftStart = left.baseAddress, let rightStart = right.baseAddress else { return }
+        vDSP_vclr(leftStart, 1, vDSP_Length(frames))
+        vDSP_vclr(rightStart, 1, vDSP_Length(frames))
         var done = 0
         while done < frames {
             var count = min(frames - done, Self.chunk)
@@ -237,9 +237,20 @@ public struct PlayEngine: Sendable {
                 }
             }
         }
-        for index in 0..<frames {
-            left[index] = Self.ceiling(left[index])
-            right[index] = Self.ceiling(right[index])
+        Self.hold(leftStart, frames)
+        Self.hold(rightStart, frames)
+    }
+
+    /// Apply the ceiling to a buffer; one pass to find its peak, and no more if that is under
+    /// the knee, which it nearly always is.
+    private static func hold(_ samples: UnsafeMutablePointer<Float>, _ count: Int) {
+        var peak: Float = 0
+        vDSP_maxmgv(samples, 1, &peak, vDSP_Length(count))
+        guard peak > knee else { return }
+        var index = 0
+        while index < count {
+            samples[index] = ceiling(samples[index])
+            index += 1
         }
     }
 
@@ -260,32 +271,31 @@ public struct PlayEngine: Sendable {
         swap(&borrowed, &scratch)
         defer { swap(&borrowed, &scratch) }
         borrowed.withUnsafeMutableBufferPointer { scratch in
-            let bus = UnsafeMutableBufferPointer(rebasing: scratch[0..<count])
+            guard count > 0, let mono = scratch.baseAddress, let left = left.baseAddress, let right = right.baseAddress
+            else { return }
+            let bus = UnsafeMutableBufferPointer(start: mono, count: count)
+            let length = vDSP_Length(count)
             for track in 0..<trackCount where lenses[track] == .drums {
                 var sounding = false
                 for index in track * Self.pads..<(track + 1) * Self.pads where drums[index].isSounding {
                     if !sounding {
-                        for frame in 0..<count { bus[frame] = 0 }
+                        vDSP_vclr(mono, 1, length)
                         sounding = true
                     }
                     drums[index].render(into: bus)
                 }
                 // A muted track's voices still run down, unheard, so unmuting never plays a tail.
                 guard sounding, !muted[track] else { continue }
-                let leftGain = leftGains[track], rightGain = rightGains[track]
-                for frame in 0..<count {
-                    left[frame] += bus[frame] * leftGain
-                    right[frame] += bus[frame] * rightGain
-                }
+                var leftGain = leftGains[track], rightGain = rightGains[track]
+                vDSP_vsma(mono, 1, &leftGain, left, 1, left, 1, length)
+                vDSP_vsma(mono, 1, &rightGain, right, 1, right, 1, length)
             }
             guard barClick.isSounding || beatClick.isSounding else { return }
-            for frame in 0..<count { bus[frame] = 0 }
+            vDSP_vclr(mono, 1, length)
             barClick.render(into: bus)
             beatClick.render(into: bus)
-            for frame in 0..<count {
-                left[frame] += bus[frame]
-                right[frame] += bus[frame]
-            }
+            vDSP_vadd(mono, 1, left, 1, left, 1, length)
+            vDSP_vadd(mono, 1, right, 1, right, 1, length)
         }
     }
 

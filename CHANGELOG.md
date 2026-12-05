@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's audio node, in LoopCore: `PlayRenderer` shares the engine between the audio thread, which never waits, and the main thread, which queues commands and reads a `PlayClock`. `sourceNode()` plays it through `AVAudioEngine`. A test holds its rendering speed.
+
 - Play mode's sequencer, in LoopCore: `PlayEngine` fires a pattern's hits on their exact frames, repeats the loop sample for sample, takes live changes as `PlayCommand`s, and keeps a hand-played hit from sounding twice.
 
 - Play mode's drum sounds, in LoopCore: `DrumVoice` synthesizes each drum from a tone and filtered noise, and the Classic `DrumKit` is eight patches for it (kick, snare, two hats, clap, two toms, cowbell). No sound files.

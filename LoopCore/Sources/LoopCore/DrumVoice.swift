@@ -81,37 +81,63 @@ public struct DrumVoice: Sendable {
 
     /// Add the next `buffer.count` frames of the sound to `buffer`.
     public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
-        guard isSounding else { return }
-        let hasTone = patch.tone != .none && patch.toneLevel > 0
-        let hasNoise = patch.noiseLevel > 0
-        for frame in buffer.indices {
+        guard isSounding, let output = buffer.baseAddress else { return }
+        // Plain `while` loops over raw pointers: an unoptimised build runs these many times
+        // faster than ranges and array subscripts, and debug builds must keep up with real time.
+        // The patch's numbers are read once: reading a field of `patch` inside the loop copies
+        // the whole patch, name and all, in an unoptimised build.
+        let shape = patch.tone
+        let toneLevel = patch.toneLevel, noiseLevel = patch.noiseLevel
+        let filterTone = patch.filterTone, drive = patch.drive
+        let startHz = patch.startHz, endHz = patch.endHz
+        let scale = patch.level * gain
+        let hasTone = shape != .none && toneLevel > 0
+        let hasNoise = noiseLevel > 0
+        let partials = partialSteps.count
+        let partialScale = 1 / Double(partials > 0 ? partials : 1)
+        let count = buffer.count
+        var frame = 0
+        while frame < count {
+            defer { frame += 1 }
             var tone = 0.0
             if hasTone {
-                switch patch.tone {
+                switch shape {
                 case .none:
                     break
                 case .sine:
                     tone = sin(2 * .pi * phase)
-                    advancePitch()
+                    phase += (endHz + (startHz - endHz) * sweep) / sampleRate
+                    if phase >= 1 { phase -= 1 }
+                    sweep *= pitchCoefficient
                 case .triangle:
                     tone = 4 * abs(phase - 0.5) - 1
-                    advancePitch()
+                    phase += (endHz + (startHz - endHz) * sweep) / sampleRate
+                    if phase >= 1 { phase -= 1 }
+                    sweep *= pitchCoefficient
                 case .squares:
-                    for index in partialPhases.indices {
-                        tone += partialPhases[index] < 0.5 ? 1 : -1
-                        let next = partialPhases[index] + partialSteps[index]
-                        partialPhases[index] = next >= 1 ? next - 1 : next
+                    partialPhases.withUnsafeMutableBufferPointer { phases in
+                        partialSteps.withUnsafeBufferPointer { steps in
+                            let phases = phases.baseAddress!, steps = steps.baseAddress!
+                            var index = 0
+                            while index < partials {
+                                let phase = phases[index]
+                                tone += phase < 0.5 ? 1 : -1
+                                let next = phase + steps[index]
+                                phases[index] = next >= 1 ? next - 1 : next
+                                index += 1
+                            }
+                        }
                     }
-                    tone /= Double(max(1, partialPhases.count))
+                    tone *= partialScale
                 }
-                tone *= toneEnvelope * patch.toneLevel
+                tone *= toneEnvelope * toneLevel
                 toneEnvelope *= toneCoefficient
             }
 
             var noise = 0.0
             if hasNoise {
                 seed = seed &* 1_664_525 &+ 1_013_904_223
-                noise = (Double(seed >> 8) / 8_388_608 - 1) * noiseEnvelope * patch.noiseLevel
+                noise = (Double(seed >> 8) / 8_388_608 - 1) * noiseEnvelope * noiseLevel
                 if burstsLeft > 0 {
                     noiseEnvelope *= burstCoefficient
                     if (age + 1) % burstFrames == 0 {
@@ -123,9 +149,10 @@ public struct DrumVoice: Sendable {
                 }
             }
 
-            let mixed = patch.filterTone ? filter.process(tone + noise) : tone + filter.process(noise)
-            let attack = min(1, Double(age + 1) / attackFrames)
-            buffer[frame] += Float(tanh(patch.drive * mixed) * patch.level * gain * attack * fade)
+            let mixed = filterTone ? filter.process(tone + noise) : tone + filter.process(noise)
+            let ramp = Double(age + 1) / attackFrames
+            let attack = ramp < 1 ? ramp : 1
+            output[frame] += Float(tanh(drive * mixed) * scale * attack * fade)
             age += 1
 
             if choked {
@@ -142,12 +169,5 @@ public struct DrumVoice: Sendable {
                 return
             }
         }
-    }
-
-    private mutating func advancePitch() {
-        let hertz = patch.endHz + (patch.startHz - patch.endHz) * sweep
-        sweep *= pitchCoefficient
-        phase += hertz / sampleRate
-        if phase >= 1 { phase -= 1 }
     }
 }

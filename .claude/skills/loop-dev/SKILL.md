@@ -66,3 +66,15 @@ Needs `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It write
 - To find where a SwiftUI runtime issue comes from: `xcrun simctl launch --wait-for-debugger <id> app.loop.Loop <args>`, then `lldb` with `process attach --pid <pid>`, `breakpoint set -n _os_log_impl -c '(unsigned char)$x2 == 17'` (fault type) and a `bt` command on it; drive the app to the point it fires. `_os_log_fault_impl` does not catch them.
 - The microphone path in the simulator: `testARefusedMicrophoneOffersSettings` launches with `-demoInput 0` after `resetAuthorizationStatus(for: .microphone)` and refuses the alert through Springboard. With the microphone allowed, the app may abort at start with CoreAudio's "Initialize: RPC timeout. Apparently deadlocked" while macOS asks whether Simulator may use the Mac's microphone; that is the host, not the app. `simctl privacy … grant microphone` ends a running app, as Settings does on a phone.
 - App logs: `xcrun simctl spawn <id> log stream --style compact --predicate 'subsystem == "app.loop.Loop"' --level debug`.
+
+## Play engine: code that runs on the audio thread
+
+`PlayEngine.apply`, `PlayEngine.render`, the voices' `render` and `PlayRenderer.render` run on the audio thread. In them:
+
+- Allocate nothing: every array is sized in `init` or `load` and never grows; no `String`, no new closures that capture, no class instances, no `any`, no `Dictionary`, no logging, no `print`.
+- Never wait: `PlayRenderer` uses only `withLockIfAvailable` on that thread.
+- A voice starts every note from the same state (phases at zero, noise reseeded), so renders are repeatable and tests compare samples exactly.
+- Write inner loops as `while` over raw pointers (`baseAddress`), and read a struct's fields into locals before the loop. The app's debug builds are unoptimised: a `for` over a range, an array subscript, or a field read through a struct that holds a `String` or an array (it is copied whole each time) costs many times more there. This took the budget test from 5.4 s to 0.8 s.
+- Mix and clear with Accelerate (`vDSP_vclr`, `vDSP_vsma`), which is fast in any build.
+- After changing a voice or the mixer, read the line the budget test prints (`swift test --package-path LoopCore --filter RenderWithRoomToSpare`): 10 s of four busy drum layers took about 0.8 s unoptimised and 0.13 s optimised (`-c release`) on an M1 Pro. Its limits are 3 s and 1 s.
+- `PlayPattern()` defaults to 100 BPM. Tests that expect 6000 frames a step must pass `tempo: 120`.
