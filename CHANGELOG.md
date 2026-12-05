@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A mode switch at the top of the screen: Listen (the app so far) and Play. Each mode keeps its state while the other is on screen and only the one on screen runs audio. Play's audio engine starts, survives the background, interruptions and a media services reset, but its screen is empty until the pads are built. `-mode play` opens the app in Play.
+
 - Watching for interruptions, media services resets and route changes moves from `RecorderModel` into `AudioBreaks`, so a second mode can share it. `LoopEngine` sets its session category on every resume. No change in behaviour.
 
 - Play mode's bounce, in LoopCore: `PlayBounce.render` gives a pattern as one seamless loop of audio, which the analysis reads (a test checks tempo, key and chords). `scripts/audition.sh` writes every drum, every synth patch and a demo loop as WAV files to listen to.
