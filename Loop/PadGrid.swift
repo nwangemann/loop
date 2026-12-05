@@ -10,6 +10,9 @@ final class PadLights {
     var lit: UInt8 = 0
     /// The beat of the loop being heard, counted from 0, or nil while the loop is stopped.
     var beat: Int?
+    /// Where the selected layer's recorded motion has its filter now, while the motion surface
+    /// is on screen and the loop is playing it.
+    var motion: Motion?
 }
 
 /// Eight pads in two rows. A pad sounds the moment a finger lands on it, not when it lifts, and

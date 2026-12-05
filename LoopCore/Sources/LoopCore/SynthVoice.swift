@@ -104,6 +104,14 @@ public struct SynthVoice: Sendable {
     private var filter: PlayFilter
     private var fade = 1.0
     private var choked = false
+    /// Where the layer's motion has the filter, following the line it is given a little behind
+    /// so that a jump (a finger landing on the surface) is a short glide and not a click.
+    private var motionCutoff = 0.0
+    private var motionResonance = 0.0
+    /// The note has just begun: its first tuning takes the motion as it is, with no glide.
+    private var motionIsNew = true
+    /// The share of the way to the line the filter moves at each tuning.
+    private static let motionGlide = 0.25
 
     public init(patch: SynthPatch, sampleRate: Double = PlayTiming.sampleRate) {
         self.sampleRate = sampleRate
@@ -147,6 +155,7 @@ public struct SynthVoice: Sendable {
         filter.reset()
         fade = 1
         choked = false
+        motionIsNew = true
     }
 
     /// Let the note go: it dies away over the patch's release.
@@ -160,10 +169,14 @@ public struct SynthVoice: Sendable {
         if isSounding { choked = true }
     }
 
-    /// Add the next `buffer.count` frames of the note to `buffer`.
-    public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
+    /// Add the next `buffer.count` frames of the note to `buffer`, the filter moved as `motion`
+    /// says over those frames.
+    public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, motion: MotionRamp = .rest) {
         guard isSounding, let output = buffer.baseAddress else { return }
         let count = buffer.count
+        let rampCutoff = motion.cutoff, rampResonance = motion.resonance
+        let rampCutoffStep = motion.cutoffStep, rampResonanceStep = motion.resonanceStep
+        let rampOffset = motion.offset
         let detuned = detuneRatio > 0
         let hasExtra = extraLevel > 0
         // Detuned, the pair sits either side of the note; alone, the oscillator is on it.
@@ -174,7 +187,22 @@ public struct SynthVoice: Sendable {
         var frame = 0
         while frame < count {
             if age % Self.retuneEvery == 0 {
-                filter.tune(cutoff: cutoff * pow(2, filterOctaves * filterEnvelope), q: q, sampleRate: sampleRate)
+                let along = Double(rampOffset + frame)
+                let wantedCutoff = min(max(rampCutoff + rampCutoffStep * along, -1), 1)
+                let wantedResonance = min(max(rampResonance + rampResonanceStep * along, 0), 1)
+                if motionIsNew {
+                    motionIsNew = false
+                    motionCutoff = wantedCutoff
+                    motionResonance = wantedResonance
+                } else {
+                    motionCutoff += (wantedCutoff - motionCutoff) * Self.motionGlide
+                    motionResonance += (wantedResonance - motionResonance) * Self.motionGlide
+                }
+                // At rest both terms are nothing and the patch sounds exactly as it did.
+                let octaves = filterOctaves * filterEnvelope + Motion.cutoffOctaves * motionCutoff
+                let sharper =
+                    motionResonance == 0 ? q : min(q * pow(2, Motion.resonanceOctaves * motionResonance), Motion.maxQ)
+                filter.tune(cutoff: cutoff * pow(2, octaves), q: sharper, sampleRate: sampleRate)
             }
 
             var sample = Self.oscillator(wave, phase, step)

@@ -27,7 +27,11 @@ struct PlayView: View {
             Spacer(minLength: 12)
             PadTools(model: model)
                 .padding(.bottom, 10)
-            PadGrid(model: model, lights: lights)
+            if model.showsMotion {
+                MotionSurface(model: model, lights: lights)
+            } else {
+                PadGrid(model: model, lights: lights)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -46,12 +50,14 @@ struct PlayView: View {
                     PlayRing(pattern: model.pattern, heardFrame: heard)
                         .onChange(of: lit(at: heard), initial: true) { _, mask in lights.lit = mask }
                         .onChange(of: beat(at: heard), initial: true) { _, beat in lights.beat = beat }
+                        .onChange(of: motion(at: heard), initial: true) { _, motion in lights.motion = motion }
                 }
             } else {
                 PlayRing(pattern: model.pattern, heardFrame: nil)
                     .onAppear {
                         lights.lit = 0
                         lights.beat = nil
+                        lights.motion = nil
                     }
             }
             Button(action: model.toggleTransport) {
@@ -83,6 +89,12 @@ struct PlayView: View {
             }
     }
 
+    /// Where the selected layer's recorded motion has its filter, for the surface to show.
+    private func motion(at heardFrame: Double?) -> Motion? {
+        guard let heardFrame, model.showsMotion else { return nil }
+        return model.pattern.motion(track: model.selectedTrack, frame: heardFrame)
+    }
+
     /// The beat being heard, counted from 0.
     private func beat(at heardFrame: Double?) -> Int? {
         guard let heardFrame else { return nil }
@@ -105,6 +117,12 @@ struct PlayView: View {
         if let notice = model.notice { return notice }
         if model.isPaused { return "Paused. Tap to resume" }
         guard model.isRunning else { return "Starting the audio" }
+        if model.showsMotion {
+            if model.isErasing { return "Touch the surface to erase its motion, or Erase again to empty the layer" }
+            if !model.isRecording { return "Record is off. The surface moves the sound and nothing is kept" }
+            if model.isPlaying { return "Playing. Move a finger on the surface to sweep the sound" }
+            return "Start the loop, then move a finger on the surface to sweep the sound"
+        }
         if model.isErasing { return "Tap a pad to erase it, or Erase again to empty the layer" }
         if !model.isRecording { return "Record is off. The pads sound and nothing is kept" }
         if model.isPlaying { return "Playing. Tap the pads to add to the loop" }

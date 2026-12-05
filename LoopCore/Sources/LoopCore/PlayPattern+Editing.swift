@@ -31,11 +31,12 @@ extension PlayPattern {
         return pattern
     }
 
-    /// Empty a layer.
+    /// Empty a layer: its notes and its motion.
     public func clearing(track: Int) -> PlayPattern {
         guard tracks.indices.contains(track) else { return self }
         var pattern = self
         pattern.tracks[track].steps = Array(repeating: [], count: stepCount)
+        pattern.tracks[track].motion = nil
         return pattern
     }
 
@@ -129,6 +130,7 @@ extension PlayPattern {
         pattern.tracks = tracks.map { track in
             var track = track
             track.steps = Array(repeating: [], count: pattern.stepCount)
+            track.motion = nil
             return track
         }
         return pattern
@@ -159,7 +161,7 @@ extension PlayPattern {
     }
 
     /// The pattern with one layer's settings changed, each held within its range. A layer's
-    /// lens and its hits are not settings: `change` cannot alter them.
+    /// lens, its hits and its motion are not settings: `change` cannot alter them.
     public func settingTrack(_ index: Int, _ change: (inout Track) -> Void) -> PlayPattern {
         guard tracks.indices.contains(index) else { return self }
         var pattern = self
@@ -167,6 +169,7 @@ extension PlayPattern {
         change(&track)
         track.lens = tracks[index].lens
         track.steps = tracks[index].steps
+        track.motion = tracks[index].motion
         let patches = track.lens == .synth ? SynthPatch.all.count : DrumKit.all.count
         track.patch = min(max(track.patch, 0), patches - 1)
         track.octave = min(max(track.octave, Self.octaveRange.lowerBound), Self.octaveRange.upperBound)
@@ -199,8 +202,8 @@ extension PlayPattern {
         return pattern
     }
 
-    /// The pattern at another length. Growing repeats what is there from its start; shrinking
-    /// keeps the first bars. A note that would run past the new end is cut to fit.
+    /// The pattern at another length. Growing repeats what is there from its start, motion
+    /// included; shrinking keeps the first bars. A note that would run past the new end is cut to fit.
     public func resized(bars newBars: Int) -> PlayPattern {
         let newBars = min(max(newBars, 1), maxBars)
         guard newBars != bars else { return self }
@@ -218,6 +221,10 @@ extension PlayPattern {
                     return hit
                 }
             }
+            if let lane = tracks[track].motion, lane.count == oldCount, oldCount > 0 {
+                let longer = (0..<newCount).map { lane[$0 % oldCount] }
+                pattern.tracks[track].motion = longer.contains { $0 != nil } ? longer : nil
+            }
         }
         return pattern
     }
@@ -233,7 +240,9 @@ extension PlayPattern {
         if old.tempo != new.tempo { commands.append(.setTempo(new.tempo)) }
         if old.swing != new.swing { commands.append(.setSwing(new.swing)) }
         for (index, (before, after)) in zip(old.tracks, new.tracks).enumerated() {
-            guard before.lens == after.lens, before.patch == after.patch, before.steps.count == after.steps.count
+            guard before.lens == after.lens, before.patch == after.patch, before.steps.count == after.steps.count,
+                (before.motion?.count ?? before.steps.count) == before.steps.count,
+                (after.motion?.count ?? after.steps.count) == after.steps.count
             else { return nil }
             let track = UInt8(index)
             if before.octave != after.octave || before.volume != after.volume || before.pan != after.pan
@@ -243,6 +252,15 @@ extension PlayPattern {
                     .setTrack(
                         track: track, patch: UInt8(clamping: after.patch), octave: Int8(clamping: after.octave),
                         volume: after.volume, pan: after.pan, muted: after.muted))
+            }
+            if before.motion != after.motion {
+                if let lane = after.motion {
+                    for step in lane.indices where before.motion?[step] != lane[step] {
+                        commands.append(.setMotion(track: track, step: UInt16(step), motion: lane[step]))
+                    }
+                } else {
+                    commands.append(.clearMotion(track))
+                }
             }
             guard before.steps != after.steps else { continue }
             if after.hitCount == 0 {

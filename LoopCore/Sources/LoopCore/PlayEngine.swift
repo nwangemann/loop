@@ -22,6 +22,12 @@ public enum PlayCommand: Sendable, Equatable {
     /// A layer's note repeat. While it is on, the layer's `noteOn` holds a note for the repeat
     /// and does not sound it: the engine plays the held notes on the steps of its rate.
     case setArp(track: UInt8, arp: Arp)
+    /// Put a point of motion on a step of a layer, or with nil take it away.
+    case setMotion(track: UInt8, step: UInt16, motion: Motion?)
+    case clearMotion(UInt8)
+    /// A finger is on the motion surface: the layer's filter goes where it is, whatever is
+    /// recorded, until nil says the finger has lifted.
+    case touchMotion(track: UInt8, motion: Motion?)
 }
 
 /// The play mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
@@ -97,6 +103,26 @@ public struct PlayEngine: Sendable {
     private var pending: [Pending]
     private var pendingCount = 0
 
+    /// Each track's recorded motion by step: the points, and which steps have one.
+    private var motionPoints: [Motion]
+    private var motionSet: [Bool]
+    private var motionCounts: [Int]
+    /// The point a finger holds each track's filter at, while one does.
+    private var touches: [Motion]
+    private var touched: [Bool]
+
+    /// The stretch of a track's motion the loop is in: the line between the recorded point
+    /// behind and the one ahead, found when the loop enters it and kept until it leaves.
+    private struct Stretch {
+        var isKnown = false
+        var start = 0
+        var end = 0
+        var from = Motion.rest
+        var to = Motion.rest
+    }
+
+    private var stretches: [Stretch]
+
     /// Each track's note repeat, the notes held for it, and the turns it has taken since the
     /// first of them was pressed.
     private var arps: [Arp]
@@ -141,6 +167,12 @@ public struct PlayEngine: Sendable {
         beatClick = click(1000)
         scratch = [Float](repeating: 0, count: Self.chunk)
         pending = [Pending](repeating: Pending(), count: Self.pendingCapacity)
+        motionPoints = [Motion](repeating: .rest, count: Self.maxTracks * Self.maxSteps)
+        motionSet = [Bool](repeating: false, count: Self.maxTracks * Self.maxSteps)
+        motionCounts = [Int](repeating: 0, count: Self.maxTracks)
+        touches = [Motion](repeating: .rest, count: Self.maxTracks)
+        touched = [Bool](repeating: false, count: Self.maxTracks)
+        stretches = [Stretch](repeating: Stretch(), count: Self.maxTracks)
         arps = [Arp](repeating: Arp(), count: Self.maxTracks)
         held = [ArpHeld](repeating: ArpHeld(), count: Self.maxTracks)
         ticks = [Int](repeating: 0, count: Self.maxTracks)
@@ -170,6 +202,12 @@ public struct PlayEngine: Sendable {
         for track in trackCount..<Self.maxTracks {
             arps[track] = Arp()
             held[track] = ArpHeld()
+            touched[track] = false
+        }
+        for index in motionSet.indices { motionSet[index] = false }
+        for track in 0..<Self.maxTracks {
+            motionCounts[track] = 0
+            stretches[track].isKnown = false
         }
         for index in counts.indices { counts[index] = 0 }
         for index in skips.indices { skips[index] = false }
@@ -201,6 +239,11 @@ public struct PlayEngine: Sendable {
             for (step, stepHits) in source.steps.prefix(min(timing.stepCount, Self.maxSteps)).enumerated() {
                 for hit in stepHits.prefix(Self.slots) { store(hit, track: track, step: step) }
             }
+            if source.lens == .synth, let lane = source.motion {
+                for (step, point) in lane.prefix(min(timing.stepCount, Self.maxSteps)).enumerated() {
+                    setMotion(point, track: track, step: step)
+                }
+            }
         }
     }
 
@@ -220,6 +263,17 @@ public struct PlayEngine: Sendable {
         guard track < trackCount, step < timing.stepCount else { return [] }
         let base = slot(track, step)
         return Array(hits[base..<base + Int(counts[track * Self.maxSteps + step])])
+    }
+
+    /// Where a track's filter is at the frame about to be rendered: under a finger, else along
+    /// its recorded motion while the loop plays, else at rest. For tests and checks.
+    public func motion(track: Int) -> Motion {
+        guard track < trackCount else { return .rest }
+        if touched[track] { return touches[track] }
+        guard isPlaying, motionCounts[track] > 0 else { return .rest }
+        let stretch = stretch(track)
+        return PlayPattern.ramp(from: stretch.from, to: stretch.to, start: stretch.start, end: stretch.end, frame: frame)
+            .motion()
     }
 
     // MARK: Commands (audio thread)
@@ -258,6 +312,25 @@ public struct PlayEngine: Sendable {
             let first = Int(track) * Self.maxSteps
             for index in first..<first + Self.maxSteps { counts[index] = 0 }
             for index in first * Self.slots..<(first + Self.maxSteps) * Self.slots { skips[index] = false }
+        case let .setMotion(track, step, motion):
+            guard Int(track) < trackCount, Int(step) < timing.stepCount else { return }
+            setMotion(motion, track: Int(track), step: Int(step))
+        case let .clearMotion(track):
+            let track = Int(track)
+            guard track < trackCount else { return }
+            var index = track * Self.maxSteps
+            let end = index + Self.maxSteps
+            while index < end {
+                motionSet[index] = false
+                index += 1
+            }
+            motionCounts[track] = 0
+            stretches[track].isKnown = false
+        case let .touchMotion(track, motion):
+            let track = Int(track)
+            guard track < Self.maxTracks else { return }
+            touched[track] = motion != nil
+            if let motion { touches[track] = motion }
         case let .setTempo(value):
             tempo = min(max(value, PlayPattern.tempoRange.lowerBound), PlayPattern.tempoRange.upperBound)
             retime()
@@ -271,6 +344,7 @@ public struct PlayEngine: Sendable {
             nextStep = 0
             loopCount = 0
             pendingCount = 0
+            forgetStretches()
             // A skip is a promise about the pass under way; stopping ends that pass. Starting
             // keeps them: the tap that starts the loop marks step 0 before it.
             if !playing {
@@ -292,7 +366,10 @@ public struct PlayEngine: Sendable {
             barClick.choke()
             beatClick.choke()
             pendingCount = 0
-            for track in 0..<Self.maxTracks { held[track] = ArpHeld() }
+            for track in 0..<Self.maxTracks {
+                held[track] = ArpHeld()
+                touched[track] = false
+            }
         case let .setArp(track, arp):
             let track = Int(track)
             guard track < Self.maxTracks else { return }
@@ -336,6 +413,7 @@ public struct PlayEngine: Sendable {
                     frame = 0
                     nextStep = 0
                     loopCount += 1
+                    forgetStretches()
                 }
             }
         }
@@ -389,12 +467,14 @@ public struct PlayEngine: Sendable {
                         drums[index].render(into: bus)
                     }
                 case .synth:
+                    var ramp = MotionRamp.rest
                     for index in track * Self.voices..<(track + 1) * Self.voices where synths[index].isSounding {
                         if !sounding {
                             vDSP_vclr(mono, 1, length)
                             sounding = true
+                            ramp = motionRamp(track)
                         }
-                        synths[index].render(into: bus)
+                        synths[index].render(into: bus, motion: ramp)
                     }
                 }
                 // A muted track's voices still run down, unheard, so unmuting never plays a tail.
@@ -546,6 +626,72 @@ public struct PlayEngine: Sendable {
         drums[first + Int(note)].trigger(velocity: velocity)
     }
 
+    // MARK: Motion
+
+    private mutating func setMotion(_ motion: Motion?, track: Int, step: Int) {
+        let index = track * Self.maxSteps + step
+        if motionSet[index] != (motion != nil) {
+            motionSet[index] = motion != nil
+            motionCounts[track] += motion == nil ? -1 : 1
+        }
+        if let motion { motionPoints[index] = motion }
+        stretches[track].isKnown = false
+    }
+
+    private mutating func forgetStretches() {
+        var track = 0
+        while track < Self.maxTracks {
+            stretches[track].isKnown = false
+            track += 1
+        }
+    }
+
+    /// The line a track's filter follows over the frames about to be mixed: still under a
+    /// finger, along the recorded motion while the loop plays, and at rest otherwise.
+    private mutating func motionRamp(_ track: Int) -> MotionRamp {
+        if touched[track] { return MotionRamp(touches[track]) }
+        guard isPlaying, motionCounts[track] > 0 else { return .rest }
+        var stretch = stretches[track]
+        if !stretch.isKnown || frame < stretch.start || frame >= stretch.end {
+            stretch = self.stretch(track)
+            stretches[track] = stretch
+        }
+        return PlayPattern.ramp(from: stretch.from, to: stretch.to, start: stretch.start, end: stretch.end, frame: frame)
+    }
+
+    /// Find the recorded points either side of where the loop is, each looked for once round
+    /// the loop from the step that last fired. The track has at least one.
+    private func stretch(_ track: Int) -> Stretch {
+        let steps = timing.stepCount
+        let base = track * Self.maxSteps
+        let current = min(max(nextStep - 1, 0), steps - 1)
+        var behind = current
+        var back = 0
+        while back < steps {
+            let step = current - back < 0 ? current - back + steps : current - back
+            if motionSet[base + step] {
+                behind = step
+                break
+            }
+            back += 1
+        }
+        var ahead = behind
+        var forward = 1
+        while forward <= steps {
+            let step = current + forward >= steps ? current + forward - steps : current + forward
+            if motionSet[base + step] {
+                ahead = step
+                break
+            }
+            forward += 1
+        }
+        var start = timing.triggerFrame(behind)
+        var end = timing.triggerFrame(ahead)
+        if behind > current { start -= timing.loopFrames }
+        if ahead <= current { end += timing.loopFrames }
+        return Stretch(isKnown: true, start: start, end: end, from: motionPoints[base + behind], to: motionPoints[base + ahead])
+    }
+
     // MARK: The grid
 
     private func slot(_ track: Int, _ step: Int) -> Int {
@@ -611,6 +757,7 @@ public struct PlayEngine: Sendable {
         frame = min(Int(Double(frame) / old * timing.framesPerStep), timing.loopFrames - 1)
         // Their frames were counted at the old tempo: the rest of a ratchet under way is dropped.
         pendingCount = 0
+        forgetStretches()
     }
 
     private func firstStep(from frame: Int) -> Int {

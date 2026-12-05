@@ -50,11 +50,18 @@ struct LayerStrip: View {
             }
         )
         .popover(isPresented: Binding(get: { settings == index }, set: { if !$0 { settings = nil } })) {
-            LayerSettings(model: model, layer: index) {
-                settings = nil
-                editingSteps = true
-            }
-                .presentationCompactAdaptation(.popover)
+            LayerSettings(
+                model: model, layer: index,
+                editSteps: {
+                    settings = nil
+                    editingSteps = true
+                },
+                showMotion: {
+                    settings = nil
+                    model.showMotion(true)
+                }
+            )
+            .presentationCompactAdaptation(.popover)
         }
         .accessibilityIdentifier("layer-\(index)")
         .accessibilityLabel(model.pattern.trackName(index))
@@ -72,12 +79,15 @@ struct LayerStrip: View {
     }
 }
 
-/// One layer's mute, volume and, for a synth, its sound.
+/// One layer's mute, volume and, for a synth, its sound, and the ways into its step editor
+/// and its motion surface.
 private struct LayerSettings: View {
     let model: PlayModel
     let layer: Int
     /// Open the step editor in place of these settings.
     let editSteps: () -> Void
+    /// Put the motion surface in the pads' place.
+    let showMotion: () -> Void
 
     var body: some View {
         // The layer cannot go away while this is open, but a view may outlive its data.
@@ -104,9 +114,16 @@ private struct LayerSettings: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("layer-patch")
                 }
-                Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("layer-steps")
+                HStack {
+                    Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
+                        .accessibilityIdentifier("layer-steps")
+                    if track.lens == .synth {
+                        Button("Motion", systemImage: "hand.draw", action: showMotion)
+                            .accessibilityIdentifier("layer-motion")
+                            .accessibilityHint("Swaps the pads for a surface that sweeps the layer's filter")
+                    }
+                }
+                .buttonStyle(.bordered)
             }
             .padding(16)
             .frame(width: 300)

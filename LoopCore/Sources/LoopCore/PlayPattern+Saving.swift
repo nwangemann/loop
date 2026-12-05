@@ -3,9 +3,10 @@ import Foundation
 /// A pattern as it is kept on disk: JSON, read back with care, since a file can be damaged or
 /// come from another version of the app.
 extension PlayPattern {
-    /// 2 gave a hit its `chance` and `ratchet`. A pattern from version 1 has neither, reads as
-    /// it always played, and is written back as version 2.
-    public static let currentVersion = 2
+    /// 2 gave a hit its `chance` and `ratchet`, and 3 gave a layer its `motion`. A pattern from
+    /// an earlier version has neither key, reads as it always played, and is written back as
+    /// version 3.
+    public static let currentVersion = 3
 
     public enum SavingError: Error, Equatable {
         /// Written by a later version of the app, in a format this one does not know.
@@ -27,7 +28,7 @@ extension PlayPattern {
     /// The pattern with everything the engine counts on made true: settings within their
     /// ranges, at least one and at most `maxTracks` layers, every layer with exactly one entry
     /// per step and no step over `slotsPerStep` hits, every hit a note the layer can play, with a chance and a ratchet
-    /// inside their ranges or none.
+    /// inside their ranges or none, and motion only on a synth layer, a point or none for each step.
     public func validated() -> PlayPattern {
         var pattern = PlayPattern(tempo: tempo.isFinite ? tempo : 100, meter: Self.usable(meter), bars: bars,
                                   swing: swing.isFinite ? swing : 0)
@@ -56,6 +57,12 @@ extension PlayPattern {
                     }
                     return hit
                 }
+            }
+            if source.lens == .synth, let lane = source.motion {
+                // Decoding does not pass through `Motion.init`, so each point is made again.
+                var whole = lane.prefix(count).map { $0.map { Motion(cutoff: $0.cutoff, resonance: $0.resonance) } }
+                whole += Array(repeating: nil, count: count - whole.count)
+                track.motion = whole.contains { $0 != nil } ? whole : nil
             }
             kept.append(track)
         }

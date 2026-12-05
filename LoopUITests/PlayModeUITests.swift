@@ -359,6 +359,78 @@ final class PlayModeUITests: XCTestCase {
         add.tap()
     }
 
+    // MARK: Motion
+
+    /// A finger moved over the motion surface while the loop plays is kept on the steps that
+    /// passed under it; undo takes the whole sweep back, and Erase then a touch clears it.
+    func testASweepOnTheSurfaceIsRecorded() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        // Drums have no filter to sweep.
+        element("layer-0").tap()
+        XCTAssertTrue(app.buttons["layer-steps"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["layer-motion"].exists)
+        element("play-prompt").tap()
+        XCTAssertTrue(app.buttons["layer-steps"].waitForNonExistence(timeout: 5))
+        addLayer()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        let surface = element("motion-surface")
+        openTheMotionSurface()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertFalse(pad(0).exists)
+        expect(element("play-prompt"), toRead: "Playing. Move a finger on the surface to sweep the sound")
+
+        sweep(surface)
+        XCTAssertTrue((surface.value as? String ?? "").hasPrefix("Motion on"), "found \(surface.value ?? "nothing")")
+        // The note played before is still the layer's only one.
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        expectTheLoopToMove()
+
+        // One undo is one sweep.
+        app.buttons["undo"].tap()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+
+        sweep(surface)
+        XCTAssertTrue((surface.value as? String ?? "").hasPrefix("Motion on"))
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: "Touch the surface to erase its motion, or Erase again to empty the layer")
+        surface.tap()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertEqual(element("erase").value as? String, "Off")
+
+        // With Record off the surface is only played.
+        app.buttons["record"].tap()
+        sweep(surface)
+        XCTAssertEqual(surface.value as? String, "No motion")
+
+        // The pads come back as they were, by the surface's own button or by choosing a layer.
+        app.buttons["motion-pads"].tap()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertFalse(surface.exists)
+        openTheMotionSurface()
+        element("layer-0").tap()
+        XCTAssertEqual(pad(0).label, "Kick")
+        XCTAssertFalse(surface.exists)
+    }
+
+    /// The selected layer's settings, then Motion.
+    private func openTheMotionSurface() {
+        element("layer-1").tap()
+        XCTAssertTrue(app.buttons["layer-motion"].waitForExistence(timeout: 5))
+        app.buttons["layer-motion"].tap()
+        XCTAssertTrue(element("motion-surface").waitForExistence(timeout: 5))
+    }
+
+    /// A slow drag across the surface, bottom left to top right, and a moment held there.
+    private func sweep(_ surface: XCUIElement) {
+        surface.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)).press(
+            forDuration: 0.2, thenDragTo: surface.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)),
+            withVelocity: .slow, thenHoldForDuration: 0.6)
+    }
+
     // MARK: Undo, erase, record
 
     private static let erasing = "Tap a pad to erase it, or Erase again to empty the layer"

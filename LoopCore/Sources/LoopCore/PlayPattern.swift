@@ -109,6 +109,9 @@ public struct PlayPattern: Sendable, Codable, Equatable {
         public var muted: Bool
         /// One entry per step of the pattern, each holding at most `slotsPerStep` hits.
         public var steps: [[Hit]]
+        /// The filter's recorded motion, one entry per step, most of them usually nil; nil for
+        /// a layer with none. Synth only. The edits in `PlayMotion.swift` keep it in that form.
+        public var motion: [Motion?]?
 
         public init(
             lens: Lens, patch: Int = 0, octave: Int = 4, volume: Float = 0.8, pan: Float = 0, muted: Bool = false,

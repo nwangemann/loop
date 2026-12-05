@@ -41,6 +41,10 @@ final class PlayModel: AudioBreaksDelegate {
     private(set) var eraseArmed = false
     /// Each layer's note repeat. A way of playing, not part of the pattern: it is not saved.
     private(set) var arps = [Arp](repeating: Arp(), count: PlayPattern.maxTracks)
+    /// The motion surface has the pads' place. Only a synth layer has one.
+    private(set) var showsMotion = false
+    /// Where a finger has the layer's filter, while one is on the motion surface.
+    private(set) var motionTouch: Motion?
     /// The patterns to go back to.
     private var history = PlayHistory()
 
@@ -64,6 +68,15 @@ final class PlayModel: AudioBreaksDelegate {
     @ObservationIgnored private var collector: Task<Void, Never>?
     /// Counts the holds a repeat has played, so that one undo takes back one hold.
     @ObservationIgnored private var repeatRun = 0
+    /// Writes the finger's place on the motion surface to the steps that pass under it.
+    @ObservationIgnored private var motionWriter: Task<Void, Never>?
+    /// Counts touches of the motion surface, so that one undo takes back one touch.
+    @ObservationIgnored private var motionRun = 0
+    /// The layer the touch is moving, and the last step it wrote.
+    @ObservationIgnored private var motionTrack = 0
+    @ObservationIgnored private var motionStep: Int?
+    /// This touch erased the layer's motion: the rest of it does nothing.
+    @ObservationIgnored private var motionSpent = false
     /// How deep the history was just after a pattern was opened or a new one started. An undo
     /// that goes below it brings back the pattern from before, which is not the saved one.
     @ObservationIgnored private var replacedAt: Int?
@@ -135,6 +148,7 @@ final class PlayModel: AudioBreaksDelegate {
         guard prepared else { return }
         renderer.send(.allNotesOff)
         held = [:]
+        motionEnded()
         keepWorking()
         audio.suspend()
         isSuspended = true
@@ -237,6 +251,7 @@ final class PlayModel: AudioBreaksDelegate {
             replacedAt = history.count
             send(new)
         }
+        showsMotion = false
         selectedTrack = 0
     }
 
@@ -308,6 +323,7 @@ final class PlayModel: AudioBreaksDelegate {
         guard pattern.tracks.indices.contains(index), index != selectedTrack else { return }
         releaseHeld()
         disarm()
+        showsMotion = false
         selectedTrack = index
     }
 
@@ -355,7 +371,80 @@ final class PlayModel: AudioBreaksDelegate {
     private func releaseHeld() {
         for (_, note) in held { renderer.send(.noteOff(track: UInt8(note.track), note: note.note)) }
         held = [:]
+        motionEnded()
     }
+
+    // MARK: Motion
+
+    /// Steps of the selected layer that have motion recorded.
+    var motionCount: Int { pattern.motionCount(track: selectedTrack) }
+
+    /// Swap the selected layer's pads for the motion surface, or back. Choosing another layer
+    /// brings the pads back too.
+    func showMotion(_ shown: Bool) {
+        releaseHeld()
+        showsMotion = shown && selectedIsSynth
+    }
+
+    /// A finger landed or moved on the motion surface: the selected layer's filter goes there
+    /// at once, and with Record on and the loop going round, each step that passes while the
+    /// finger is down keeps where it was. With Erase on, the touch takes the layer's motion away.
+    func motionMoved(_ point: Motion) {
+        guard isRunning, selectedIsSynth, !motionSpent else { return }
+        if motionTouch == nil {
+            if isErasing {
+                apply(pattern.clearingMotion(track: selectedTrack))
+                if eraseHeld { erasedWhileHeld = true } else { disarm() }
+                motionSpent = true
+                return
+            }
+            motionRun += 1
+            motionTrack = selectedTrack
+            motionStep = nil
+            // A finger held still sends no moves, and the steps passing under it are still its.
+            motionWriter = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(30))
+                    if !Task.isCancelled { self?.writeMotion() }
+                }
+            }
+        }
+        motionTouch = point
+        renderer.send(.touchMotion(track: UInt8(motionTrack), motion: point))
+        writeMotion()
+    }
+
+    /// The finger lifted: the filter goes back to what is recorded, or to rest.
+    func motionEnded() {
+        motionSpent = false
+        guard motionTouch != nil else { return }
+        motionWriter?.cancel()
+        motionWriter = nil
+        motionTouch = nil
+        renderer.send(.touchMotion(track: UInt8(motionTrack), motion: nil))
+    }
+
+    /// Take the selected layer's recorded motion away. Its notes stay.
+    func clearMotion() { apply(pattern.clearingMotion(track: selectedTrack)) }
+
+    /// Keep the finger's place on the step being heard, and on any the last look missed.
+    private func writeMotion() {
+        guard isRecording, let point = motionTouch, let heard = heardFrame(),
+            pattern.tracks.indices.contains(motionTrack)
+        else { return }
+        let count = pattern.stepCount
+        let step = PlayGrid.place(heardFrame: heard, timing: pattern.timing)
+        var steps = [step]
+        if let last = motionStep {
+            let passed = (step - last + count) % count
+            if passed > 1, passed <= Self.motionCatchUp { steps = (1...passed).map { (last + $0) % count } }
+        }
+        motionStep = step
+        apply(pattern.settingMotion(point, track: motionTrack, steps: steps), run: "motion \(motionRun)")
+    }
+
+    /// Steps a touch may fill in behind itself when the main thread was late looking.
+    private static let motionCatchUp = 4
 
     // MARK: Undo, erase, record
 
@@ -368,6 +457,7 @@ final class PlayModel: AudioBreaksDelegate {
         disarm()
         send(before)
         selectedTrack = min(selectedTrack, pattern.tracks.count - 1)
+        if !selectedIsSynth { showsMotion = false }
         // Back past an open or a new: this pattern is no longer the saved one's, so saving it
         // must not write over that. (Once the history is full the depth stops counting and this
         // can come early; the cost is a second saved copy, never a lost one.)
