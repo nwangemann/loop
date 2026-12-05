@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Watching for interruptions, media services resets and route changes moves from `RecorderModel` into `AudioBreaks`, so a second mode can share it. `LoopEngine` sets its session category on every resume. No change in behaviour.
+
 - Play mode's bounce, in LoopCore: `PlayBounce.render` gives a pattern as one seamless loop of audio, which the analysis reads (a test checks tempo, key and chords). `scripts/audition.sh` writes every drum, every synth patch and a demo loop as WAV files to listen to.
 
 - Play mode's editing, in LoopCore: edits that return a new `PlayPattern` (add, remove, clear, resize), `PlayPattern.commands(from:to:)` to bring the engine's copy up to date, and `PlayGrid.place` to find the step a tap belongs to.

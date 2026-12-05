@@ -66,6 +66,17 @@ final class LoopEngine {
     /// Set the session up, listen if the source is the microphone, and start the engine.
     private func start() throws {
         let session = AVAudioSession.sharedInstance()
+        try configure(session)
+        if source == .microphone { listen() }
+        outputLatency = session.outputLatency
+        // The mixer must exist before the engine starts, or there is nothing to render.
+        engine.mainMixerNode.outputVolume = mutesPlayback ? 0 : 1
+        try engine.start()
+    }
+
+    /// Give the session this mode's category and make it active. Done on every start and
+    /// resume, not once: the play mode sets its own category while it has the screen.
+    private func configure(_ session: AVAudioSession) throws {
         switch source {
         case .demo:
             try session.setCategory(.playback)
@@ -78,11 +89,6 @@ final class LoopEngine {
                 .playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
         }
         try session.setActive(true)
-        if source == .microphone { listen() }
-        outputLatency = session.outputLatency
-        // The mixer must exist before the engine starts, or there is nothing to render.
-        engine.mainMixerNode.outputVolume = mutesPlayback ? 0 : 1
-        try engine.start()
     }
 
     /// After a media services reset every audio object is dead and the session has lost its
@@ -122,7 +128,7 @@ final class LoopEngine {
     func resume() throws {
         guard prepared else { return }
         let session = AVAudioSession.sharedInstance()
-        try session.setActive(true)
+        try configure(session)
         if source == .microphone { listen() }
         outputLatency = session.outputLatency
         try engine.start()
@@ -133,8 +139,7 @@ final class LoopEngine {
     /// The engine has stopped by the time one arrives. Tied to the current engine, so subscribe
     /// again after `rebuild()`.
     func configurationChanges() -> some AsyncSequence<Void, Never> {
-        NotificationCenter.default.notifications(named: .AVAudioEngineConfigurationChange, object: engine)
-            .map { _ in () }
+        AudioBreaks.routeChanges(of: engine)
     }
 
     /// The tap runs on an audio thread, so it is built outside the main actor.
