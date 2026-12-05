@@ -105,7 +105,7 @@ final class PlayModel: AudioBreaksDelegate {
         }
         let renderer = PlayRenderer(pattern: pattern)
         self.renderer = renderer
-        audio = PlayAudio(renderer: renderer, mutesPlayback: mutesPlayback)
+        audio = PlayAudio(renderer: renderer, mutesPlayback: mutesPlayback, reverb: pattern.fx.reverb)
     }
 
     /// Start the audio when the screen first appears. After a failure, tries again.
@@ -191,6 +191,8 @@ final class PlayModel: AudioBreaksDelegate {
         } else {
             renderer.load(new)
         }
+        // The reverb is the audio engine's, not the renderer's.
+        audio.setReverb(new.fx.reverb)
         pattern = new
         // A layer that is gone takes its repeat with it, as it does in the engine.
         for track in new.tracks.count..<arps.count where arps[track] != Arp() { arps[track] = Arp() }
@@ -338,6 +340,19 @@ final class PlayModel: AudioBreaksDelegate {
 
     func setVolume(_ volume: Double, layer: Int) {
         apply(pattern.settingTrack(layer) { $0.volume = Float(volume) }, run: "volume \(layer)")
+    }
+
+    /// How much of a layer goes to the echo, 0 to 1.
+    func setEcho(_ send: Double, layer: Int) {
+        apply(pattern.settingTrack(layer) { $0.echo = Float(send) }, run: "echo \(layer)")
+    }
+
+    /// Change the pattern's effects: the echo's time and tail, and the reverb. A slider is many
+    /// of these and one undo, by the name of what it moves.
+    func setEffects(_ name: String, _ change: (inout PlayEffects) -> Void) {
+        var effects = pattern.fx
+        change(&effects)
+        apply(pattern.withEffects(effects), run: "effects \(name)")
     }
 
     /// Another sound for a synth layer. The engine builds new voices, so notes ringing stop.

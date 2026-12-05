@@ -79,7 +79,7 @@ struct LayerStrip: View {
     }
 }
 
-/// One layer's mute, volume and, for a synth, its sound, and the ways into its step editor
+/// One layer's mute, volume, how much of it goes to the echo and, for a synth, its sound, and the ways into its step editor
 /// and its motion surface.
 private struct LayerSettings: View {
     let model: PlayModel
@@ -105,6 +105,15 @@ private struct LayerSettings: View {
                 )
                 .accessibilityLabel("Volume")
                 .accessibilityIdentifier("layer-volume")
+                Text("Echo")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value: Binding(get: { Double(track.echo ?? 0) }, set: { model.setEcho($0, layer: layer) }),
+                    in: 0...1
+                )
+                .accessibilityLabel("Echo")
+                .accessibilityIdentifier("layer-echo")
                 if track.lens == .synth {
                     Picker("Sound", selection: Binding(get: { track.patch }, set: { model.setPatch($0, layer: layer) })) {
                         ForEach(SynthPatch.all.indices, id: \.self) { patch in

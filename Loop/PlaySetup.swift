@@ -1,7 +1,8 @@
 import LoopCore
 import SwiftUI
 
-/// The loop's settings in a row: tempo (with swing behind it), length, meter and the metronome.
+/// The loop's settings in a row: tempo (with swing behind it), length, meter, a menu for
+/// keeping the pattern and for its effects, and the metronome.
 /// All can change while the loop plays.
 struct PlaySetup: View {
     let model: PlayModel
@@ -10,6 +11,7 @@ struct PlaySetup: View {
     /// The meter chosen while the loop has hits, waiting for the player to agree to lose them.
     @State private var pendingMeter: Meter?
     @State private var showsPatterns = false
+    @State private var showsEffects = false
 
     var body: some View {
         let pattern = model.pattern
@@ -52,12 +54,17 @@ struct PlaySetup: View {
                 }
                 Button("Read it in Listen", systemImage: "waveform") { readInListen() }
                     .disabled(model.pattern.isEmpty)
+                Button("Effects", systemImage: "dot.radiowaves.left.and.right") { showsEffects = true }
             } label: {
                 Label("Pattern", systemImage: model.isSaved ? "checkmark.circle" : "ellipsis.circle")
                     .labelStyle(.iconOnly)
             }
             .accessibilityIdentifier("pattern-menu")
             .accessibilityValue(model.isSaved ? "Saved" : "Not saved")
+            .popover(isPresented: $showsEffects) {
+                EffectsPanel(model: model)
+                    .presentationCompactAdaptation(.popover)
+            }
 
             Button("Metronome", systemImage: "metronome") { model.toggleMetronome() }
                 .labelStyle(.iconOnly)
@@ -89,6 +96,58 @@ struct PlaySetup: View {
 
     private static func barsName(_ bars: Int) -> String {
         bars == 1 ? "1 bar" : "\(bars) bars"
+    }
+}
+
+/// The effects the whole pattern shares: the echo's time and tail (each layer has its own
+/// amount, in its settings) and the reverb.
+private struct EffectsPanel: View {
+    let model: PlayModel
+
+    var body: some View {
+        let effects = model.pattern.fx
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Echo every")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Picker(
+                "Echo every",
+                selection: Binding(get: { effects.echoSteps }, set: { steps in model.setEffects("time") { $0.echoSteps = steps } })
+            ) {
+                ForEach(PlayEffects.echoStepChoices, id: \.self) { Text("\($0) steps").tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("echo-time")
+
+            Text("Echo tail")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Slider(
+                value: Binding(
+                    get: { Double(effects.echoFeedback) },
+                    set: { tail in model.setEffects("tail") { $0.echoFeedback = Float(tail) } }),
+                in: Double(PlayEffects.feedbackRange.lowerBound)...Double(PlayEffects.feedbackRange.upperBound)
+            )
+            .accessibilityLabel("Echo tail")
+            .accessibilityIdentifier("echo-tail")
+
+            Text("Reverb")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Slider(
+                value: Binding(
+                    get: { Double(effects.reverb) }, set: { room in model.setEffects("reverb") { $0.reverb = Float(room) } }),
+                in: 0...1
+            )
+            .accessibilityLabel("Reverb")
+            .accessibilityIdentifier("reverb")
+
+            Text("Each layer's own echo is in its settings.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(width: 280)
     }
 }
 

@@ -3,10 +3,10 @@ import Foundation
 /// A pattern as it is kept on disk: JSON, read back with care, since a file can be damaged or
 /// come from another version of the app.
 extension PlayPattern {
-    /// 2 gave a hit its `chance` and `ratchet`, and 3 gave a layer its `motion`. A pattern from
-    /// an earlier version has neither key, reads as it always played, and is written back as
-    /// version 3.
-    public static let currentVersion = 3
+    /// 2 gave a hit its `chance` and `ratchet`, 3 gave a layer its `motion`, and 4 gave a layer
+    /// its `echo` and the pattern its `effects`. A pattern from an earlier version has none of
+    /// those keys, reads as it always played, and is written back as version 4.
+    public static let currentVersion = 4
 
     public enum SavingError: Error, Equatable {
         /// Written by a later version of the app, in a format this one does not know.
@@ -28,12 +28,14 @@ extension PlayPattern {
     /// The pattern with everything the engine counts on made true: settings within their
     /// ranges, at least one and at most `maxTracks` layers, every layer with exactly one entry
     /// per step and no step over `slotsPerStep` hits, every hit a note the layer can play, with a chance and a ratchet
-    /// inside their ranges or none, and motion only on a synth layer, a point or none for each step.
+    /// inside their ranges or none, and motion only on a synth layer, a point or none for each step, and the echo and reverb within their ranges.
     public func validated() -> PlayPattern {
         var pattern = PlayPattern(tempo: tempo.isFinite ? tempo : 100, meter: Self.usable(meter), bars: bars,
                                   swing: swing.isFinite ? swing : 0)
         pattern.tonic = ((tonic % 12) + 12) % 12
         pattern.mode = mode
+        // Decoding does not pass through `PlayEffects.init`, which holds each to its range.
+        pattern = pattern.withEffects(fx)
         let count = pattern.stepCount
         var kept: [Track] = []
         for source in tracks.prefix(Self.maxTracks) {
@@ -44,6 +46,7 @@ extension PlayPattern {
             track.octave = min(max(source.octave, Self.octaveRange.lowerBound), Self.octaveRange.upperBound)
             track.volume = source.volume.isFinite ? min(max(source.volume, 0), 1) : 0.8
             track.pan = source.pan.isFinite ? min(max(source.pan, -1), 1) : 0
+            track.echo = source.echo.flatMap { $0 > 0 ? min($0, 1) : nil }
             for (step, hits) in source.steps.prefix(count).enumerated() {
                 track.steps[step] = hits.suffix(Self.slotsPerStep).compactMap { hit in
                     guard source.lens == .synth ? hit.note <= 127 : hit.note < 8 else { return nil }

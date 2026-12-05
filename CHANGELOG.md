@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's echo and reverb. Each layer's settings have an Echo slider, its send to an echo timed in steps, so it stays in time at any tempo. "Effects" in the pattern menu sets the echo's time (2, 3 or 4 steps) and tail, and a reverb on the whole loop. Both are saved with the pattern, undo covers them, and a pattern sent to Listen is rendered with them. Saved patterns are now format version 4; older ones open as they were. Changing the meter no longer puts the key back to C major.
+
 - Play mode's motion: "Motion" in a synth layer's settings swaps the pads for a surface that sweeps the layer's filter, cutoff from left to right and resonance from bottom to top. The sound follows the finger; with Record on and the loop playing, the sweep is written to the steps that pass under it and played back on every pass, moving in a straight line between recorded steps. One undo takes back one sweep, and Erase then a touch clears a layer's motion. Saved patterns are now format version 3; older ones open as they were.
 
 - Play mode's chance, ratchets, Fill and Evolve, all in the step editor. Hold a step to give its hit a chance of playing (25, 50 or 75 in a hundred) or to make it sound two, three or four times within the step. Fill writes one pad as an even rhythm, so many hits to the bar, shifted as wanted; Evolve changes a layer a little at each press. Saved patterns are now format version 2; older ones open as they were.

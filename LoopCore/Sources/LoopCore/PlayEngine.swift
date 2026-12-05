@@ -28,6 +28,10 @@ public enum PlayCommand: Sendable, Equatable {
     /// A finger is on the motion surface: the layer's filter goes where it is, whatever is
     /// recorded, until nil says the finger has lifted.
     case touchMotion(track: UInt8, motion: Motion?)
+    /// The echo's time in steps and how much of each echo goes round again.
+    case setEcho(steps: UInt8, feedback: Float)
+    /// How much of a layer goes to the echo, 0 to 1.
+    case setSend(track: UInt8, echo: Float)
 }
 
 /// The play mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
@@ -87,7 +91,24 @@ public struct PlayEngine: Sendable {
     private var noteCount = 0
     private var barClick: DrumVoice
     private var beatClick: DrumVoice
+    /// Three stretches of `chunk` frames: a layer's sound, and what goes to the echo, left and
+    /// right.
     private var scratch: [Float]
+
+    /// The echo: what was sent to it one delay ago comes out, and goes back in a little
+    /// quieter. Two lines in one array, left then right, each `echoCapacity` long and used as a
+    /// ring of `echoFrames`, so the time between echoes is a number of steps at any tempo.
+    private var echoLine: [Float]
+    private let echoCapacity: Int
+    private var echoFrames = 1
+    private var echoAt = 0
+    private var echoSteps = PlayEffects().echoSteps
+    private var echoFeedback = PlayEffects().echoFeedback
+    private var echoSends: [Float]
+    /// Something has been sent since the lines were last emptied: there may be echoes to play.
+    private var echoRings = false
+    /// The longest time between echoes, in seconds; a slower one is held to it.
+    private static let echoSeconds = 4.0
 
     /// The later sounds of the ratchets on the step that last fired, each waiting for its
     /// frame. They all fall before the next step, so the most there can be is known.
@@ -165,7 +186,10 @@ public struct PlayEngine: Sendable {
         }
         barClick = click(1600)
         beatClick = click(1000)
-        scratch = [Float](repeating: 0, count: Self.chunk)
+        scratch = [Float](repeating: 0, count: 3 * Self.chunk)
+        echoCapacity = Int(Self.echoSeconds * sampleRate)
+        echoLine = [Float](repeating: 0, count: 2 * echoCapacity)
+        echoSends = [Float](repeating: 0, count: Self.maxTracks)
         pending = [Pending](repeating: Pending(), count: Self.pendingCapacity)
         motionPoints = [Motion](repeating: .rest, count: Self.maxTracks * Self.maxSteps)
         motionSet = [Bool](repeating: false, count: Self.maxTracks * Self.maxSteps)
@@ -196,6 +220,9 @@ public struct PlayEngine: Sendable {
         frame = Int(Double(frame) / oldFramesPerStep * timing.framesPerStep) % max(1, timing.loopFrames)
         nextStep = firstStep(from: frame)
         pendingCount = 0
+        echoSteps = pattern.fx.echoSteps
+        echoFeedback = pattern.fx.echoFeedback
+        timeEcho()
 
         trackCount = min(pattern.tracks.count, Self.maxTracks)
         // A layer that is gone takes its repeat with it; one added later starts without.
@@ -203,6 +230,7 @@ public struct PlayEngine: Sendable {
             arps[track] = Arp()
             held[track] = ArpHeld()
             touched[track] = false
+            echoSends[track] = 0
         }
         for index in motionSet.indices { motionSet[index] = false }
         for track in 0..<Self.maxTracks {
@@ -216,6 +244,7 @@ public struct PlayEngine: Sendable {
             lenses[track] = source.lens
             octaves[track] = source.octave
             muted[track] = source.muted
+            echoSends[track] = min(max(source.echo ?? 0, 0), 1)
             setGains(track, volume: source.volume, pan: source.pan)
             if source.lens == .synth {
                 let patch = min(max(source.patch, 0), SynthPatch.all.count - 1)
@@ -370,6 +399,14 @@ public struct PlayEngine: Sendable {
                 held[track] = ArpHeld()
                 touched[track] = false
             }
+            emptyEcho()
+        case let .setEcho(steps, feedback):
+            echoSteps = Int(steps)
+            echoFeedback = min(max(feedback, PlayEffects.feedbackRange.lowerBound), PlayEffects.feedbackRange.upperBound)
+            timeEcho()
+        case let .setSend(track, echo):
+            guard Int(track) < trackCount else { return }
+            echoSends[Int(track)] = min(max(echo, 0), 1)
         case let .setArp(track, arp):
             let track = Int(track)
             guard track < Self.maxTracks else { return }
@@ -455,6 +492,8 @@ public struct PlayEngine: Sendable {
             else { return }
             let bus = UnsafeMutableBufferPointer(start: mono, count: count)
             let length = vDSP_Length(count)
+            let sendLeft = mono + Self.chunk, sendRight = mono + 2 * Self.chunk
+            var sent = false
             for track in 0..<trackCount {
                 var sounding = false
                 switch lenses[track] {
@@ -482,13 +521,85 @@ public struct PlayEngine: Sendable {
                 var leftGain = leftGains[track], rightGain = rightGains[track]
                 vDSP_vsma(mono, 1, &leftGain, left, 1, left, 1, length)
                 vDSP_vsma(mono, 1, &rightGain, right, 1, right, 1, length)
+                // What the layer sends to the echo, from where it sits between left and right.
+                let send = echoSends[track]
+                guard send > 0 else { continue }
+                if !sent {
+                    vDSP_vclr(sendLeft, 1, length)
+                    vDSP_vclr(sendRight, 1, length)
+                    sent = true
+                }
+                leftGain *= send
+                rightGain *= send
+                vDSP_vsma(mono, 1, &leftGain, sendLeft, 1, sendLeft, 1, length)
+                vDSP_vsma(mono, 1, &rightGain, sendRight, 1, sendRight, 1, length)
             }
-            guard barClick.isSounding || beatClick.isSounding else { return }
-            vDSP_vclr(mono, 1, length)
-            barClick.render(into: bus)
-            beatClick.render(into: bus)
-            vDSP_vadd(mono, 1, left, 1, left, 1, length)
-            vDSP_vadd(mono, 1, right, 1, right, 1, length)
+            if sent {
+                echoRings = true
+            } else if echoRings {
+                vDSP_vclr(sendLeft, 1, length)
+                vDSP_vclr(sendRight, 1, length)
+            }
+            if echoRings { echo(left: left, right: right, sendLeft: sendLeft, sendRight: sendRight, count: count) }
+            // The click is not a layer: it has no echo.
+            if barClick.isSounding || beatClick.isSounding {
+                vDSP_vclr(mono, 1, length)
+                barClick.render(into: bus)
+                beatClick.render(into: bus)
+                vDSP_vadd(mono, 1, left, 1, left, 1, length)
+                vDSP_vadd(mono, 1, right, 1, right, 1, length)
+            }
+        }
+    }
+
+    // MARK: Echo
+
+    /// Add the echoes due over the next `count` frames to the output, and put what was sent,
+    /// with a share of those echoes, into the lines to come round again. The lines are worked
+    /// on in runs that stop at the ring's end, so each frame reads what was written exactly
+    /// one delay before it, however the render is cut.
+    private mutating func echo(
+        left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, sendLeft: UnsafeMutablePointer<Float>,
+        sendRight: UnsafeMutablePointer<Float>, count: Int
+    ) {
+        let frames = echoFrames, capacity = echoCapacity
+        var at = echoAt
+        var feedback = echoFeedback
+        echoLine.withUnsafeMutableBufferPointer { line in
+            guard let base = line.baseAddress, frames > 0 else { return }
+            var done = 0
+            while done < count {
+                let run = min(count - done, frames - at)
+                let length = vDSP_Length(run)
+                let lineLeft = base + at, lineRight = base + capacity + at
+                vDSP_vadd(lineLeft, 1, left + done, 1, left + done, 1, length)
+                vDSP_vadd(lineRight, 1, right + done, 1, right + done, 1, length)
+                vDSP_vsma(lineLeft, 1, &feedback, sendLeft + done, 1, lineLeft, 1, length)
+                vDSP_vsma(lineRight, 1, &feedback, sendRight + done, 1, lineRight, 1, length)
+                at += run
+                if at >= frames { at = 0 }
+                done += run
+            }
+        }
+        echoAt = at
+    }
+
+    /// Set the time between echoes from the tempo. A new time empties the lines: what is in
+    /// them was timed for the old one.
+    private mutating func timeEcho() {
+        let wanted = min(max(Int((Double(echoSteps) * timing.framesPerStep).rounded()), 1), echoCapacity)
+        guard wanted != echoFrames else { return }
+        echoFrames = wanted
+        emptyEcho()
+    }
+
+    private mutating func emptyEcho() {
+        echoAt = 0
+        guard echoRings else { return }
+        echoRings = false
+        echoLine.withUnsafeMutableBufferPointer { line in
+            guard let base = line.baseAddress else { return }
+            vDSP_vclr(base, 1, vDSP_Length(line.count))
         }
     }
 
@@ -758,6 +869,7 @@ public struct PlayEngine: Sendable {
         // Their frames were counted at the old tempo: the rest of a ratchet under way is dropped.
         pendingCount = 0
         forgetStretches()
+        timeEcho()
     }
 
     private func firstStep(from frame: Int) -> Int {

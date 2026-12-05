@@ -112,6 +112,8 @@ public struct PlayPattern: Sendable, Codable, Equatable {
         /// The filter's recorded motion, one entry per step, most of them usually nil; nil for
         /// a layer with none. Synth only. The edits in `PlayMotion.swift` keep it in that form.
         public var motion: [Motion?]?
+        /// How much of the layer goes to the echo, up to 1; nil for none.
+        public var echo: Float?
 
         public init(
             lens: Lens, patch: Int = 0, octave: Int = 4, volume: Float = 0.8, pan: Float = 0, muted: Bool = false,
@@ -142,6 +144,9 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     /// soundscape's name. It places the pads; notes already in the loop stay where they are.
     public var tonic = 0
     public var mode = "major"
+    /// The echo's and the reverb's settings; nil while they are as a new pattern has them. Set
+    /// with `withEffects`, read with `fx`.
+    public var effects: PlayEffects?
     public var tracks: [Track]
 
     /// An empty pattern with one drum layer. `bars` is cut down until the steps fit `maxSteps`.

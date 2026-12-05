@@ -127,6 +127,9 @@ extension PlayPattern {
     public func withMeter(_ newMeter: Meter) -> PlayPattern {
         guard newMeter != meter else { return self }
         var pattern = PlayPattern(tempo: tempo, meter: newMeter, bars: bars, swing: swing)
+        pattern.tonic = tonic
+        pattern.mode = mode
+        pattern.effects = effects
         pattern.tracks = tracks.map { track in
             var track = track
             track.steps = Array(repeating: [], count: pattern.stepCount)
@@ -175,6 +178,7 @@ extension PlayPattern {
         track.octave = min(max(track.octave, Self.octaveRange.lowerBound), Self.octaveRange.upperBound)
         track.volume = min(max(track.volume, 0), 1)
         track.pan = min(max(track.pan, -1), 1)
+        track.echo = track.echo.flatMap { $0 > 0 ? min($0, 1) : nil }
         pattern.tracks[index] = track
         return pattern
     }
@@ -239,6 +243,10 @@ extension PlayPattern {
         var commands: [PlayCommand] = []
         if old.tempo != new.tempo { commands.append(.setTempo(new.tempo)) }
         if old.swing != new.swing { commands.append(.setSwing(new.swing)) }
+        // The reverb is not the engine's: whoever plays the pattern sets it on its own unit.
+        if old.fx.echoSteps != new.fx.echoSteps || old.fx.echoFeedback != new.fx.echoFeedback {
+            commands.append(.setEcho(steps: UInt8(new.fx.echoSteps), feedback: new.fx.echoFeedback))
+        }
         for (index, (before, after)) in zip(old.tracks, new.tracks).enumerated() {
             guard before.lens == after.lens, before.patch == after.patch, before.steps.count == after.steps.count,
                 (before.motion?.count ?? before.steps.count) == before.steps.count,
@@ -253,6 +261,7 @@ extension PlayPattern {
                         track: track, patch: UInt8(clamping: after.patch), octave: Int8(clamping: after.octave),
                         volume: after.volume, pan: after.pan, muted: after.muted))
             }
+            if before.echo != after.echo { commands.append(.setSend(track: track, echo: after.echo ?? 0)) }
             if before.motion != after.motion {
                 if let lane = after.motion {
                     for step in lane.indices where before.motion?[step] != lane[step] {

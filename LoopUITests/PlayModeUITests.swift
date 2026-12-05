@@ -431,6 +431,54 @@ final class PlayModeUITests: XCTestCase {
             withVelocity: .slow, thenHoldForDuration: 0.6)
     }
 
+    // MARK: Effects
+
+    /// The echo's time and tail and the reverb are the pattern's; each layer has its own
+    /// amount of echo. With a reverb on, the pattern still goes to Listen, room and all.
+    func testEchoAndReverbAreSetAndBounced() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        addLayer()
+        element("layer-1").tap()
+        let echo = app.sliders["layer-echo"]
+        XCTAssertTrue(echo.waitForExistence(timeout: 5))
+        XCTAssertEqual(echo.value as? String, "0%")
+        echo.adjust(toNormalizedSliderPosition: 0.6)
+        XCTAssertNotEqual(echo.value as? String, "0%")
+        element("play-prompt").tap()
+        XCTAssertTrue(echo.waitForNonExistence(timeout: 5))
+
+        pick("Effects", from: "pattern-menu")
+        let reverb = app.sliders["reverb"]
+        XCTAssertTrue(reverb.waitForExistence(timeout: 5))
+        XCTAssertEqual(reverb.value as? String, "0%")
+        XCTAssertTrue(app.segmentedControls["echo-time"].buttons["3 steps"].isSelected)
+        app.segmentedControls["echo-time"].buttons["4 steps"].tap()
+        XCTAssertTrue(app.segmentedControls["echo-time"].buttons["4 steps"].isSelected)
+        reverb.adjust(toNormalizedSliderPosition: 0.7)
+        let room = reverb.value as? String
+        XCTAssertNotEqual(room, "0%")
+        app.sliders["echo-tail"].adjust(toNormalizedSliderPosition: 0.2)
+        element("play-prompt").tap()
+        XCTAssertTrue(reverb.waitForNonExistence(timeout: 5))
+
+        // The loop plays through them, and they are still set when the panel opens again.
+        pad(0).tap()
+        pad(4).tap()
+        expectTheLoopToMove()
+        pick("Effects", from: "pattern-menu")
+        XCTAssertTrue(reverb.waitForExistence(timeout: 5))
+        XCTAssertEqual(reverb.value as? String, room)
+        XCTAssertTrue(app.segmentedControls["echo-time"].buttons["4 steps"].isSelected)
+        element("play-prompt").tap()
+        XCTAssertTrue(reverb.waitForNonExistence(timeout: 5))
+
+        pick("Read it in Listen", from: "pattern-menu")
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 20))
+        expect(element("prompt"), toRead: "Looping. Tap to clear")
+        expect(element("tempo"), toRead: "100 BPM")
+    }
+
     // MARK: Undo, erase, record
 
     private static let erasing = "Tap a pad to erase it, or Erase again to empty the layer"
