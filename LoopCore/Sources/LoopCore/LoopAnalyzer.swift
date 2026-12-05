@@ -63,6 +63,19 @@ public actor LoopAnalyzer {
         return try JSONDecoder().decode([KeyName].self, from: json)
     }
 
+    /// The scale of a key, for the play mode's pads.
+    public func scale(tonic: Int, mode: String) throws -> PlayScale {
+        context.exception = nil
+        let result = core.invokeMethod("scale", withArguments: [tonic, mode])
+        if let exception = context.exception { throw Failure.script(exception.toString()) }
+        guard let json = result?.toString()?.data(using: .utf8) else { throw Failure.script("no result") }
+        let scale = try JSONDecoder().decode(PlayScale.self, from: json)
+        guard !scale.intervals.isEmpty, scale.names.count == scale.intervals.count else {
+            throw Failure.script("empty scale")
+        }
+        return scale
+    }
+
     /// Every chord the player can set (each root with each quality, roots in order, qualities in
     /// soundscape's order: maj, min, dim, aug, sus2, sus4, 7, maj7, min7, dim7, hdim7), spelled for
     /// the key.

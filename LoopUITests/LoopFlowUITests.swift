@@ -11,7 +11,8 @@ final class LoopFlowUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         // Silent, so the Mac running the tests stays quiet; the loop still plays and moves.
-        app.launchArguments = ["-mutePlayback", "1"]
+        // And in Listen, whatever mode an earlier run left saved.
+        app.launchArguments = ["-mutePlayback", "1", "-mode", "listen"]
     }
 
     func testRecordALoopReadItAndClearIt() throws {

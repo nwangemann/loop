@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- Play mode is documented: a section and screenshots in the README, and [ADR 0005](docs/adr/0005-synthesized-play-engine.md) on why its sound is synthesized and its engine is our own.
+
+- "Read it in Listen" sends a play pattern to Listen as a loop, where it is named (key, chords, at the tempo it was made at) and can be saved and shared like a recorded one. Save, Patterns and Read it are in one menu in Play's settings row, which now fits a small phone.
+
+- Play mode keeps its patterns. The pattern on the pads is still there the next time the app opens. Save keeps it by name in a list of patterns, from which one can be opened, renamed, deleted, or a new one started ([ADR 0006](docs/adr/0006-saved-patterns.md)).
+
+- Play mode's undo, erase and record, in a row above the pads. Undo goes back up to fifty edits, one at a time, while the loop plays. Erase held with a pad tapped clears that pad; tapped, it clears the next pad tapped, and tapped twice it empties the layer. With Record off the pads only sound.
+
+- Play mode's layers and synth pads: add up to three synth layers to the drums (a bass, keys, a lead), each with its own hits, mute, volume and sound (Pluck, Bass, Lead, Pad, Keys). A synth layer's pads are the eight notes of the loop's key from the layer's octave; choose any major or minor key, and move the octave from 1 to 6. A held pad writes a note as long as it was held.
+
+- Play mode's loop settings, in a row above the ring: tempo (60 to 200 BPM, by button or slider) and swing, length (1, 2, 4 or 8 bars; a longer loop repeats what was played), meter (4/4, 3/4, 6/8, 5/4, 7/8; changing it empties the loop, after asking) and a metronome. All change while the loop plays.
+
+- Play mode's first screen: eight drum pads that sound on touch, louder nearer the top; the first tap starts a one-bar loop with that hit on its first step, and later taps land on the nearest step. A ring shows the loop going round with a dot for each hit, and its centre starts and stops it. Pads light as the loop plays them.
+
+- A mode switch at the top of the screen: Listen (the app so far) and Play. Each mode keeps its state while the other is on screen and only the one on screen runs audio. Play's audio engine starts and survives the background, interruptions and a media services reset. `-mode play` opens the app in Play.
+
+- Watching for interruptions, media services resets and route changes moves from `RecorderModel` into `AudioBreaks`, so a second mode can share it. `LoopEngine` sets its session category on every resume. No change in behaviour.
+
+- Play mode's bounce, in LoopCore: `PlayBounce.render` gives a pattern as one seamless loop of audio, which the analysis reads (a test checks tempo, key and chords). `scripts/audition.sh` writes every drum, every synth patch and a demo loop as WAV files to listen to.
+
+- Play mode's editing, in LoopCore: edits that return a new `PlayPattern` (add, remove, clear, resize), `PlayPattern.commands(from:to:)` to bring the engine's copy up to date, and `PlayGrid.place` to find the step a tap belongs to.
+
+- Play mode's synth, in LoopCore: `SynthVoice` (band-limited oscillators, a filter that opens with each note, an ADSR envelope) and five `SynthPatch`es. A synth layer has six voices; the engine holds notes played by hand and times the sequenced ones.
+
+- Play mode's audio node, in LoopCore: `PlayRenderer` shares the engine between the audio thread, which never waits, and the main thread, which queues commands and reads a `PlayClock`. `sourceNode()` plays it through `AVAudioEngine`. A test holds its rendering speed.
+
+- Play mode's sequencer, in LoopCore: `PlayEngine` fires a pattern's hits on their exact frames, repeats the loop sample for sample, takes live changes as `PlayCommand`s, and keeps a hand-played hit from sounding twice.
+
+- Play mode's drum sounds, in LoopCore: `DrumVoice` synthesizes each drum from a tone and filtered noise, and the Classic `DrumKit` is eight patches for it (kick, snare, two hats, clap, two toms, cowbell). No sound files.
+
+- First piece of a play mode (a loop made by playing pads): `PlayPattern` and `PlayTiming` in LoopCore, the pattern as a value and its steps placed on whole frames. Nothing in the app uses them yet.
+
 - Interruptions: when one ends without iOS saying to resume (another app started playing), Loop no longer takes the audio back. It pauses with "Paused. Tap to resume" and waits for a tap or for the app to come back to the screen. Debug builds can post fake interruptions for the UI tests.
 
 - The ring lays out its chord names once per analysis instead of on every frame (they are now `Canvas` symbols), taking text layout out of the 60 Hz drawing loop.

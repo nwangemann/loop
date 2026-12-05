@@ -1,0 +1,104 @@
+import LoopCore
+import SwiftUI
+
+/// The loop's layers in a row. A tap gives a layer the pads; a tap on the layer that has them,
+/// or a long press on any, opens its settings. The last button adds a layer.
+struct LayerStrip: View {
+    let model: PlayModel
+    /// The layer whose settings are open.
+    @State private var settings: Int?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(model.pattern.tracks.indices, id: \.self) { index in
+                chip(index)
+            }
+            if model.pattern.nextTrack != nil {
+                Button("Add a layer", systemImage: "plus") { model.addLayer() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .disabled(!model.canAddLayer)
+                    .accessibilityIdentifier("layer-add")
+            }
+            Spacer(minLength: 0)
+        }
+        .controlSize(.small)
+        .lineLimit(1)
+    }
+
+    private func chip(_ index: Int) -> some View {
+        let track = model.pattern.tracks[index]
+        let isSelected = index == model.selectedTrack
+        return Button {
+            if isSelected { settings = index } else { model.selectLayer(index) }
+        } label: {
+            HStack(spacing: 4) {
+                if track.muted { Image(systemName: "speaker.slash.fill").imageScale(.small) }
+                Text(model.pattern.trackName(index))
+            }
+            .opacity(track.muted ? 0.6 : 1)
+        }
+        .buttonStyle(.bordered)
+        .tint(isSelected ? .accentColor : .secondary)
+        .simultaneousGesture(
+            LongPressGesture().onEnded { _ in
+                model.selectLayer(index)
+                settings = index
+            }
+        )
+        .popover(isPresented: Binding(get: { settings == index }, set: { if !$0 { settings = nil } })) {
+            LayerSettings(model: model, layer: index)
+                .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityIdentifier("layer-\(index)")
+        .accessibilityLabel(model.pattern.trackName(index))
+        .accessibilityValue(Self.value(track, isSelected: isSelected))
+        .accessibilityHint(isSelected ? "Opens the layer's settings" : "Gives this layer the pads")
+    }
+
+    /// "Selected, 3 hits, muted".
+    private static func value(_ track: PlayPattern.Track, isSelected: Bool) -> String {
+        let hits = track.hitCount
+        var parts = [hits == 0 ? "no hits" : hits == 1 ? "1 hit" : "\(hits) hits"]
+        if isSelected { parts.insert("selected", at: 0) }
+        if track.muted { parts.append("muted") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// One layer's mute, volume and, for a synth, its sound.
+private struct LayerSettings: View {
+    let model: PlayModel
+    let layer: Int
+
+    var body: some View {
+        // The layer cannot go away while this is open, but a view may outlive its data.
+        if model.pattern.tracks.indices.contains(layer) {
+            let track = model.pattern.tracks[layer]
+            VStack(alignment: .leading, spacing: 14) {
+                Toggle("Mute", isOn: Binding(get: { track.muted }, set: { model.setMuted($0, layer: layer) }))
+                    .accessibilityIdentifier("layer-mute")
+                Text("Volume")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value: Binding(get: { Double(track.volume) }, set: { model.setVolume($0, layer: layer) }),
+                    in: 0...1
+                )
+                .accessibilityLabel("Volume")
+                .accessibilityIdentifier("layer-volume")
+                if track.lens == .synth {
+                    Picker("Sound", selection: Binding(get: { track.patch }, set: { model.setPatch($0, layer: layer) })) {
+                        ForEach(SynthPatch.all.indices, id: \.self) { patch in
+                            Text(SynthPatch.all[patch].name).tag(patch)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("layer-patch")
+                }
+            }
+            .padding(16)
+            .frame(width: 300)
+        }
+    }
+}

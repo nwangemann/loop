@@ -2,7 +2,8 @@ import LoopCore
 import SwiftUI
 
 struct RecorderView: View {
-    @State private var model = RecorderModel()
+    /// Owned by `RootView`, so the loop is kept while the play mode has the screen.
+    let model: RecorderModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsLoops = false
     @State private var playhead = Playhead()
@@ -32,18 +33,8 @@ struct RecorderView: View {
                     .modelContainer(library.container)
             }
         }
+        // `RootView` suspends and resumes the model with the background and the mode switch.
         .task { await model.prepare() }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                model.audioBroke()
-                model.suspend()
-            case .active:
-                model.unsuspend()
-            default:
-                break
-            }
-        }
     }
 
     private var header: some View {

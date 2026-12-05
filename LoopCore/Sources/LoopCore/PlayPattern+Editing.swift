@@ -1,0 +1,234 @@
+/// Edits to a pattern. Each returns a new pattern and leaves the old one as it was, so the old
+/// one is the undo. An edit that names a track or step the pattern does not have changes nothing.
+extension PlayPattern {
+    /// Commands one edit may become before it is sent as a whole pattern instead.
+    public static let maxCommands = 256
+
+    private func has(track: Int, step: Int) -> Bool {
+        tracks.indices.contains(track) && tracks[track].steps.indices.contains(step)
+    }
+
+    /// Put a hit on a step, by the rule the engine uses: in place of a hit with the same note,
+    /// else at the end, pushing out the step's oldest once it holds `slotsPerStep`.
+    public func adding(_ hit: Hit, track: Int, step: Int) -> PlayPattern {
+        guard has(track: track, step: step) else { return self }
+        var pattern = self
+        var hits = pattern.tracks[track].steps[step]
+        if let same = hits.firstIndex(where: { $0.note == hit.note }) {
+            hits[same] = hit
+        } else {
+            if hits.count >= Self.slotsPerStep { hits.removeFirst(hits.count - Self.slotsPerStep + 1) }
+            hits.append(hit)
+        }
+        pattern.tracks[track].steps[step] = hits
+        return pattern
+    }
+
+    public func removing(note: UInt8, track: Int, step: Int) -> PlayPattern {
+        guard has(track: track, step: step) else { return self }
+        var pattern = self
+        pattern.tracks[track].steps[step].removeAll { $0.note == note }
+        return pattern
+    }
+
+    /// Empty a layer.
+    public func clearing(track: Int) -> PlayPattern {
+        guard tracks.indices.contains(track) else { return self }
+        var pattern = self
+        pattern.tracks[track].steps = Array(repeating: [], count: stepCount)
+        return pattern
+    }
+
+    /// Take one note (one drum pad) out of every step of a layer.
+    public func clearing(track: Int, note: UInt8) -> PlayPattern {
+        guard tracks.indices.contains(track) else { return self }
+        var pattern = self
+        for step in pattern.tracks[track].steps.indices {
+            pattern.tracks[track].steps[step].removeAll { $0.note == note }
+        }
+        return pattern
+    }
+
+    /// How many times a note (a drum pad) is on a layer's grid.
+    public func hitCount(track: Int, note: UInt8) -> Int {
+        guard tracks.indices.contains(track) else { return 0 }
+        return tracks[track].steps.reduce(0) { count, hits in count + hits.filter { $0.note == note }.count }
+    }
+
+    /// The hits of a layer that began sounding in the last `window` frames before `heardFrame`
+    /// (frames into the loop of what is being heard): what the screen lights up. Looks across
+    /// the loop's seam, so the last step still shows just after the loop comes round.
+    public func hitsSounding(track: Int, heardFrame: Double, window: Double) -> [Hit] {
+        guard tracks.indices.contains(track), stepCount > 0 else { return [] }
+        let timing = timing
+        let length = Double(timing.loopFrames)
+        let steps = tracks[track].steps
+        let around = Int((heardFrame / timing.framesPerStep).rounded(.down))
+        // Enough steps back to cover the window, and one forward for a step swung early of the
+        // even grid (none is, but rounding can put a frame one step on).
+        let back = Int((window / timing.framesPerStep).rounded(.up)) + 1
+        var found: [Hit] = []
+        for candidate in (around - back)...(around + 1) {
+            let step = ((candidate % stepCount) + stepCount) % stepCount
+            guard steps.indices.contains(step), !steps[step].isEmpty else { continue }
+            var since = heardFrame - Double(timing.triggerFrame(step))
+            if since < 0 { since += length }
+            if since < window { found += steps[step] }
+        }
+        return found
+    }
+
+    /// The largest number of bars this meter allows.
+    public var maxBars: Int { max(1, Self.maxSteps / max(1, meter.stepsPerBar)) }
+
+    /// The lengths a player can choose in this meter.
+    public var barChoices: [Int] { [1, 2, 4, 8].filter { $0 <= maxBars } }
+
+    /// The pattern in another meter: the same layers and settings, emptied, since steps counted
+    /// in one meter mean nothing in another. The length is kept if the new meter allows it.
+    public func withMeter(_ newMeter: Meter) -> PlayPattern {
+        guard newMeter != meter else { return self }
+        var pattern = PlayPattern(tempo: tempo, meter: newMeter, bars: bars, swing: swing)
+        pattern.tracks = tracks.map { track in
+            var track = track
+            track.steps = Array(repeating: [], count: pattern.stepCount)
+            return track
+        }
+        return pattern
+    }
+
+    /// The pattern with its pads laid out in another key. The notes in the loop do not move.
+    public func withKey(tonic newTonic: Int, mode newMode: String) -> PlayPattern {
+        var pattern = self
+        pattern.tonic = ((newTonic % 12) + 12) % 12
+        pattern.mode = newMode
+        return pattern
+    }
+
+    /// What the next layer added will be: a bass first, then keys, then a lead.
+    public var nextTrack: Track? {
+        guard tracks.count < Self.maxTracks else { return nil }
+        let synths = tracks.filter { $0.lens == .synth }.count
+        let (patch, octave) = [(1, 2), (4, 4), (2, 4)][min(synths, 2)]
+        return Track(lens: .synth, patch: patch, octave: octave, stepCount: stepCount)
+    }
+
+    /// The pattern with one more layer, empty. Unchanged when it is full.
+    public func addingTrack() -> PlayPattern {
+        guard let track = nextTrack else { return self }
+        var pattern = self
+        pattern.tracks.append(track)
+        return pattern
+    }
+
+    /// The pattern with one layer's settings changed, each held within its range. A layer's
+    /// lens and its hits are not settings: `change` cannot alter them.
+    public func settingTrack(_ index: Int, _ change: (inout Track) -> Void) -> PlayPattern {
+        guard tracks.indices.contains(index) else { return self }
+        var pattern = self
+        var track = pattern.tracks[index]
+        change(&track)
+        track.lens = tracks[index].lens
+        track.steps = tracks[index].steps
+        let patches = track.lens == .synth ? SynthPatch.all.count : DrumKit.all.count
+        track.patch = min(max(track.patch, 0), patches - 1)
+        track.octave = min(max(track.octave, Self.octaveRange.lowerBound), Self.octaveRange.upperBound)
+        track.volume = min(max(track.volume, 0), 1)
+        track.pan = min(max(track.pan, -1), 1)
+        pattern.tracks[index] = track
+        return pattern
+    }
+
+    /// What a layer is called: its kit or its patch.
+    public func trackName(_ index: Int) -> String {
+        guard tracks.indices.contains(index) else { return "" }
+        let track = tracks[index]
+        switch track.lens {
+        case .drums: return "Drums"
+        case .synth: return SynthPatch.all[min(max(track.patch, 0), SynthPatch.all.count - 1)].name
+        }
+    }
+
+    /// The pattern at another tempo or swing, each held within its range.
+    public func withTempo(_ newTempo: Double) -> PlayPattern {
+        var pattern = self
+        pattern.tempo = min(max(newTempo, Self.tempoRange.lowerBound), Self.tempoRange.upperBound)
+        return pattern
+    }
+
+    public func withSwing(_ newSwing: Double) -> PlayPattern {
+        var pattern = self
+        pattern.swing = min(max(newSwing, Self.swingRange.lowerBound), Self.swingRange.upperBound)
+        return pattern
+    }
+
+    /// The pattern at another length. Growing repeats what is there from its start; shrinking
+    /// keeps the first bars. A note that would run past the new end is cut to fit.
+    public func resized(bars newBars: Int) -> PlayPattern {
+        let newBars = min(max(newBars, 1), maxBars)
+        guard newBars != bars else { return self }
+        var pattern = self
+        let oldCount = stepCount
+        pattern.bars = newBars
+        let newCount = pattern.stepCount
+        for track in pattern.tracks.indices {
+            let old = tracks[track].steps
+            pattern.tracks[track].steps = (0..<newCount).map { step in
+                guard oldCount > 0 else { return [] }
+                return old[step % oldCount].map { hit in
+                    var hit = hit
+                    hit.length = UInt8(min(Int(hit.length), newCount))
+                    return hit
+                }
+            }
+        }
+        return pattern
+    }
+
+    /// The commands that turn an engine holding `old` into one holding `new`, or nil when only
+    /// loading `new` whole will do: the two differ in structure (length, meter, the number of
+    /// layers, a layer's lens or patch), or in more than `maxCommands` ways.
+    public static func commands(from old: PlayPattern, to new: PlayPattern) -> [PlayCommand]? {
+        guard old.meter == new.meter, old.bars == new.bars, old.tracks.count == new.tracks.count,
+            new.tracks.count <= maxTracks
+        else { return nil }
+        var commands: [PlayCommand] = []
+        if old.tempo != new.tempo { commands.append(.setTempo(new.tempo)) }
+        if old.swing != new.swing { commands.append(.setSwing(new.swing)) }
+        for (index, (before, after)) in zip(old.tracks, new.tracks).enumerated() {
+            guard before.lens == after.lens, before.patch == after.patch, before.steps.count == after.steps.count
+            else { return nil }
+            let track = UInt8(index)
+            if before.octave != after.octave || before.volume != after.volume || before.pan != after.pan
+                || before.muted != after.muted
+            {
+                commands.append(
+                    .setTrack(
+                        track: track, patch: UInt8(clamping: after.patch), octave: Int8(clamping: after.octave),
+                        volume: after.volume, pan: after.pan, muted: after.muted))
+            }
+            guard before.steps != after.steps else { continue }
+            if after.hitCount == 0 {
+                commands.append(.clearTrack(track))
+                continue
+            }
+            for step in after.steps.indices where before.steps[step] != after.steps[step] {
+                let was = before.steps[step]
+                let now = Array(after.steps[step].suffix(slotsPerStep))
+                // The engine keeps a step's hits in the order they arrived, and that order is
+                // heard (a closed hat cuts an open one only if it comes after). Hits that stay
+                // keep their places, so the step can be patched only when the new step is those
+                // hits followed by the new ones; otherwise it is emptied and written again.
+                let kept = was.filter { hit in now.contains { $0.note == hit.note } }
+                let patchable = now.count >= kept.count && zip(now, kept).allSatisfy { $0.note == $1.note }
+                for hit in was where !patchable || !now.contains(where: { $0.note == hit.note }) {
+                    commands.append(.removeHit(track: track, step: UInt16(step), note: hit.note))
+                }
+                for (place, hit) in now.enumerated() where !patchable || place >= kept.count || kept[place] != hit {
+                    commands.append(.addHit(track: track, step: UInt16(step), hit: hit, live: false))
+                }
+            }
+        }
+        return commands.count <= maxCommands ? commands : nil
+    }
+}

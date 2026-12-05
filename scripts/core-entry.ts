@@ -12,7 +12,7 @@ import {
   suggestKey,
   type KeyChoice,
 } from '@SOUNDSCAPE@/src/core/correction.ts';
-import { keyName, MODES, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
+import { keyName, MODES, modeScale, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
 import { explain, keyLabel, rivalKeyNote } from '@SOUNDSCAPE@/src/core/explain.ts';
 import { keyAt, romanNumeral, tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
 import type { GroundTruth, TimedChord } from '@SOUNDSCAPE@/src/testset/score.ts';
@@ -191,6 +191,16 @@ export function keyNames(): string {
       Array.from({ length: 12 }, (_, tonic) => ({ tonic, mode, name: keyLabel(tonic, mode) })),
     ),
   );
+}
+
+/**
+ * The scale of a key for the play mode's pads: each degree's distance from the tonic in
+ * semitones, and its note name spelled as the key is written (Bb, not A#, in F major).
+ */
+export function scale(tonic: number, mode: Mode): string {
+  const flats = usesFlats({ tonic, tonality: tonalityOf(mode) });
+  const intervals = modeScale(mode);
+  return JSON.stringify({ intervals, names: intervals.map((interval) => noteName(tonic + interval, flats)) });
 }
 
 /**

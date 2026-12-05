@@ -1,0 +1,637 @@
+import XCTest
+import notify
+
+/// The two modes side by side: switching between them, and the play mode's audio through the
+/// breaks the simulator can produce.
+@MainActor
+final class PlayModeUITests: XCTestCase {
+    private var app: XCUIApplication!
+    /// What the play screen says when its audio is up and its loop is empty and stopped.
+    private static let idle = "Tap a pad to start a loop"
+    private static let playing = "Playing. Tap the pads to add to the loop"
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-mutePlayback", "1", "-demoInput", "1", "-demoBars", "4", "-inMemoryStore", "1"]
+    }
+
+    /// A loop recorded in Listen is still there, and playing, after a visit to Play.
+    func testALoopIsKeptWhileThePlayModeHasTheScreen() throws {
+        launch(in: "listen")
+        recordLoop()
+
+        choose("Play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        XCTAssertFalse(app.buttons["loop-button"].exists)
+
+        choose("Listen")
+        expect(element("tempo"), toRead: "120 BPM")
+        expect(element("prompt"), toRead: "Looping. Tap to clear")
+        expectThePlayheadToMove()
+    }
+
+    /// Starting in Play, Listen has never run; it starts when first shown and records.
+    func testListenStartsAfterTheAppOpenedInPlay() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+
+        choose("Listen")
+        recordLoop()
+        expect(element("tempo"), toRead: "120 BPM")
+        expectThePlayheadToMove()
+
+        // And back and forth once more: each mode takes the audio session back.
+        choose("Play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        choose("Listen")
+        expectThePlayheadToMove()
+    }
+
+    func testThePlayModeSurvivesTheBackground() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        expect(element("play-prompt"), toRead: Self.idle)
+    }
+
+    func testThePlayModeSurvivesAMediaServicesReset() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        notify_post("app.loop.Loop.resetMediaServices")
+        sleep(1)
+        expect(element("play-prompt"), toRead: Self.idle)
+    }
+
+    /// An interruption that ends without the system saying to resume pauses Play until asked.
+    func testAnInterruptionWithoutResumePausesThePlayMode() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        notify_post("app.loop.Loop.interruptionBegan")
+        notify_post("app.loop.Loop.interruptionEnded")
+        expect(element("play-prompt"), toRead: "Paused. Tap to resume")
+        XCTAssertEqual(app.buttons["play-transport"].label, "Resume")
+        app.buttons["play-transport"].tap()
+        expect(element("play-prompt"), toRead: Self.idle)
+    }
+
+    /// The mode on screen at the last switch is the mode the app opens in.
+    func testTheModeIsRemembered() throws {
+        // No `-mode` argument here: an argument would win over what the app saved.
+        app.launch()
+        XCTAssertTrue(app.segmentedControls["mode-picker"].waitForExistence(timeout: 15))
+        choose("Play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        app.terminate()
+        app.launch()
+        expect(element("play-prompt"), toRead: Self.idle)
+        // Leave Listen saved, as the app ships.
+        choose("Listen")
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+    }
+
+    /// The first tap on a pad starts the loop with that hit in it; later taps add to it.
+    func testATapOnAPadStartsTheLoop() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        XCTAssertEqual(app.buttons["play-transport"].label, "Play")
+        XCTAssertEqual(pad(0).label, "Kick")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(app.buttons["play-transport"].label, "Stop")
+        expectTheLoopToMove()
+
+        // Another pad is another hit, wherever in the bar the tap lands.
+        pad(1).tap()
+        XCTAssertEqual(pad(1).label, "Snare")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertTrue((app.buttons["play-transport"].value as? String ?? "").hasSuffix("2 hits"))
+    }
+
+    func testStoppingAndStartingKeepsThePattern() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(2).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        app.buttons["play-transport"].tap()
+        expect(element("play-prompt"), toRead: "Stopped. Tap a pad or play to go on")
+        XCTAssertEqual(app.buttons["play-transport"].label, "Play")
+        XCTAssertEqual(app.buttons["play-transport"].value as? String, "1 hit")
+        XCTAssertEqual(pad(2).value as? String, "1 hit")
+
+        app.buttons["play-transport"].tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(2).value as? String, "1 hit")
+        expectTheLoopToMove()
+    }
+
+    /// The transport alone starts an empty loop going round.
+    func testTheTransportStartsAnEmptyLoop() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        app.buttons["play-transport"].tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        expectTheLoopToMove()
+        XCTAssertTrue((app.buttons["play-transport"].value as? String ?? "").hasSuffix("empty loop"))
+    }
+
+    /// A playing loop goes on, with its hits, after the background, a media services reset and
+    /// a visit to Listen.
+    func testAPlayingLoopComesBackAfterBreaks() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        expectTheLoopToMove()
+
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        expect(element("play-prompt"), toRead: Self.playing)
+        expectTheLoopToMove()
+
+        notify_post("app.loop.Loop.resetMediaServices")
+        sleep(1)
+        expectTheLoopToMove()
+
+        choose("Listen")
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+        choose("Play")
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        expectTheLoopToMove()
+    }
+
+    // MARK: Loop setup
+
+    func testTheTempoChangesByButtonAndSlider() throws {
+        launch(in: "play")
+        expect(element("tempo"), toRead: "100 BPM")
+        element("tempo").tap()
+        XCTAssertTrue(element("tempo-up").waitForExistence(timeout: 5))
+        element("tempo-up").tap()
+        expect(element("tempo-readout"), toRead: "101 BPM")
+        element("tempo-down").tap()
+        element("tempo-down").tap()
+        expect(element("tempo-readout"), toRead: "99 BPM")
+
+        app.sliders["tempo-slider"].adjust(toNormalizedSliderPosition: 1)
+        expect(element("tempo-readout"), toRead: "200 BPM")
+        XCTAssertTrue(app.sliders["swing-slider"].isEnabled)
+        app.sliders["swing-slider"].adjust(toNormalizedSliderPosition: 1)
+        XCTAssertNotEqual(app.sliders["swing-slider"].value as? String, "0%")
+
+        // The row behind the panel followed.
+        expect(element("tempo"), toRead: "200 BPM")
+    }
+
+    /// A longer loop repeats what was played; a shorter one keeps its first bars.
+    func testChangingTheLengthRepeatsTheLoop() throws {
+        launch(in: "play")
+        expect(element("bars"), toRead: "1 bar")
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        pick("2 bars", from: "bars")
+        expect(element("bars"), toRead: "2 bars")
+        XCTAssertEqual(pad(0).value as? String, "2 hits")
+        expectTheLoopToMove()
+
+        pick("1 bar", from: "bars")
+        expect(element("bars"), toRead: "1 bar")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
+    /// An empty loop changes meter at once; one with hits asks first, and is emptied.
+    func testChangingTheMeterAsksBeforeClearing() throws {
+        launch(in: "play")
+        expect(element("meter"), toRead: "4/4")
+        pick("3/4", from: "meter")
+        expect(element("meter"), toRead: "3/4")
+
+        pad(1).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        pick("6/8", from: "meter")
+        XCTAssertTrue(app.buttons["Clear and change"].waitForExistence(timeout: 5))
+        // The question is a popover with no Cancel button: a tap outside it says no.
+        element("play-prompt").tap()
+        XCTAssertTrue(app.buttons["Clear and change"].waitForNonExistence(timeout: 5))
+        expect(element("meter"), toRead: "3/4")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+
+        pick("6/8", from: "meter")
+        // Asked a second time, the button is in the tree twice; either is the one on screen.
+        let confirm = app.buttons["Clear and change"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        expect(element("meter"), toRead: "6/8")
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        // Still going round, in the new meter.
+        expectTheLoopToMove()
+    }
+
+    func testTheMetronomeTurnsOnAndOff() throws {
+        launch(in: "play")
+        let metronome = app.buttons["metronome"]
+        XCTAssertTrue(metronome.waitForExistence(timeout: 10))
+        XCTAssertEqual(metronome.value as? String, "Off")
+        metronome.tap()
+        XCTAssertEqual(metronome.value as? String, "On")
+        metronome.tap()
+        XCTAssertEqual(metronome.value as? String, "Off")
+    }
+
+    // MARK: Layers
+
+    /// A new layer is a bass with the pads; each layer keeps its own hits.
+    func testAddingALayerGivesItThePads() throws {
+        launch(in: "play")
+        addLayer()
+        XCTAssertEqual(element("layer-1").label, "Bass")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, no hits")
+        XCTAssertEqual(element("layer-0").value as? String, "no hits")
+        XCTAssertEqual(pad(0).label, "C2")
+        XCTAssertEqual(pad(7).label, "C3")
+
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        expectTheLoopToMove()
+
+        // The drums are still there, with pads and hits of their own.
+        element("layer-0").tap()
+        XCTAssertEqual(pad(0).label, "Kick")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertFalse(element("play-key").exists)
+        pad(1).tap()
+        XCTAssertEqual(element("layer-0").value as? String, "selected, 1 hit")
+
+        element("layer-1").tap()
+        XCTAssertEqual(pad(0).label, "C2")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertTrue((app.buttons["play-transport"].value as? String ?? "").hasSuffix("2 hits"))
+    }
+
+    /// The octave buttons and the key move the pads; notes already played stay where they are.
+    func testTheOctaveAndKeyMoveThePads() throws {
+        launch(in: "play")
+        addLayer()
+        expect(element("play-key"), toRead: "C major")
+        expect(element("octave-readout"), toRead: "Octave 2")
+        pad(0).tap()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        element("octave-up").tap()
+        expect(element("octave-readout"), toRead: "Octave 3")
+        XCTAssertEqual(pad(0).label, "C3")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+
+        pick("F major", from: "play-key")
+        expect(element("play-key"), toRead: "F major")
+        XCTAssertEqual(pad(0).label, "F3")
+        XCTAssertEqual(pad(3).label, "Bb3")
+
+        element("octave-down").tap()
+        element("octave-down").tap()
+        expect(element("octave-readout"), toRead: "Octave 1")
+        XCTAssertFalse(element("octave-down").isEnabled)
+    }
+
+    /// A tap on the layer that has the pads opens its settings: mute and the sound.
+    func testALayerIsMutedAndGivenAnotherSound() throws {
+        launch(in: "play")
+        addLayer()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        element("layer-1").tap()
+        let mute = app.switches["layer-mute"]
+        XCTAssertTrue(mute.waitForExistence(timeout: 5))
+        // The switch itself, at the row's right end; the middle of the row is its label.
+        mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(mute.value as? String, "1")
+        app.buttons["Pad"].firstMatch.tap()
+        element("play-prompt").tap()
+        XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
+
+        XCTAssertEqual(element("layer-1").label, "Pad")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit, muted")
+        // Muted, the loop goes on round and the layer keeps its hit.
+        expectTheLoopToMove()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        // A long press opens the settings of a layer that does not have the pads.
+        element("layer-0").press(forDuration: 1)
+        XCTAssertTrue(mute.waitForExistence(timeout: 5))
+        // The drums' own switch, off, and no sounds to choose ("Pad" would find the layer).
+        XCTAssertEqual(mute.value as? String, "0")
+        XCTAssertFalse(app.buttons["Keys"].exists)
+        XCTAssertEqual(element("layer-0").value as? String, "selected, no hits")
+    }
+
+    /// Four layers fill the loop: the add button goes.
+    func testTheLoopHoldsFourLayers() throws {
+        launch(in: "play")
+        addLayer()
+        addLayer()
+        addLayer()
+        XCTAssertEqual(element("layer-2").label, "Keys")
+        XCTAssertEqual(element("layer-3").label, "Lead")
+        XCTAssertEqual(element("layer-3").value as? String, "selected, no hits")
+        XCTAssertEqual(pad(0).label, "C4")
+        XCTAssertFalse(element("layer-add").exists)
+    }
+
+    /// The add button works once the scales have come from the analysis script.
+    private func addLayer(file: StaticString = #filePath, line: UInt = #line) {
+        let add = app.buttons["layer-add"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: add)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 15), .completed, file: file, line: line)
+        add.tap()
+    }
+
+    // MARK: Undo, erase, record
+
+    private static let erasing = "Tap a pad to erase it, or Erase again to empty the layer"
+
+    /// Undo takes back hits one at a time, then a setting, then a layer.
+    func testUndoGoesBackAnEditAtATime() throws {
+        launch(in: "play")
+        let undo = app.buttons["undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertFalse(undo.isEnabled)
+
+        pick("2 bars", from: "bars")
+        addLayer()
+        element("layer-0").tap()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        pad(1).tap()
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+
+        undo.tap()
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        undo.tap()
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        // The loop goes on round, empty.
+        expectTheLoopToMove()
+
+        XCTAssertTrue(element("layer-1").exists)
+        undo.tap()
+        XCTAssertFalse(element("layer-1").exists)
+        expect(element("bars"), toRead: "2 bars")
+        undo.tap()
+        expect(element("bars"), toRead: "1 bar")
+        XCTAssertFalse(undo.isEnabled)
+    }
+
+    /// Erase, then a pad: that pad's hits go and the others stay.
+    func testEraseThenAPadClearsThatPad() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        pad(1).tap()
+        XCTAssertEqual(element("erase").value as? String, "Off")
+
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: Self.erasing)
+        XCTAssertEqual(element("erase").value as? String, "On")
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+        XCTAssertEqual(element("erase").value as? String, "Off")
+
+        // The next tap plays again.
+        pad(0).tap()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
+    /// Erase twice empties the layer the pads belong to, and no other; undo brings it back.
+    func testEraseTwiceEmptiesTheLayer() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        pad(1).tap()
+        addLayer()
+        pad(2).tap()
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+
+        element("layer-0").tap()
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: Self.erasing)
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(element("layer-0").value as? String, "selected, no hits")
+        XCTAssertEqual(element("layer-1").value as? String, "1 hit")
+
+        app.buttons["undo"].tap()
+        XCTAssertEqual(element("layer-0").value as? String, "selected, 2 hits")
+    }
+
+    /// With record off the pads sound and the loop keeps nothing.
+    func testRecordOffKeepsNothing() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let record = app.buttons["record"]
+        XCTAssertEqual(record.value as? String, "On")
+        record.tap()
+        XCTAssertEqual(record.value as? String, "Off")
+        expect(element("play-prompt"), toRead: "Record is off. The pads sound and nothing is kept")
+
+        pad(0).tap()
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(app.buttons["play-transport"].label, "Play")
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+
+        record.tap()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
+    // MARK: Saving
+
+    /// A saved pattern comes back, with every layer's hits, after the pads were emptied.
+    func testASavedPatternIsOpenedAgain() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let menu = element("pattern-menu")
+        XCTAssertEqual(menu.value as? String, "Not saved")
+
+        pad(0).tap()
+        pad(1).tap()
+        addLayer()
+        pad(2).tap()
+        pick("Save", from: "pattern-menu")
+        XCTAssertEqual(menu.value as? String, "Saved")
+
+        pick("Patterns", from: "pattern-menu")
+        XCTAssertTrue(element("pattern-row-0").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("pattern-title").label, "4/4 at 100 BPM")
+        app.buttons["new-pattern"].tap()
+        XCTAssertTrue(element("patterns-list").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("layer-1").exists)
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(menu.value as? String, "Not saved")
+
+        pick("Patterns", from: "pattern-menu")
+        element("pattern-row-0").tap()
+        XCTAssertTrue(element("patterns-list").waitForNonExistence(timeout: 5))
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+        XCTAssertEqual(element("layer-1").value as? String, "1 hit")
+        XCTAssertEqual(menu.value as? String, "Saved")
+        // The loop was playing all along, and plays what was opened.
+        expectTheLoopToMove()
+
+        // A change makes it unsaved; saving again writes over the same pattern.
+        pad(3).tap()
+        XCTAssertEqual(menu.value as? String, "Not saved")
+        pick("Save", from: "pattern-menu")
+        XCTAssertEqual(menu.value as? String, "Saved")
+        pick("Patterns", from: "pattern-menu")
+        XCTAssertTrue(element("pattern-row-0").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("pattern-row-1").exists)
+    }
+
+    func testASavedPatternIsRenamedAndDeleted() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        pick("Save", from: "pattern-menu")
+        pick("Patterns", from: "pattern-menu")
+        let row = element("pattern-row-0")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+
+        row.swipeRight()
+        element("rename-pattern-0").tap()
+        let alert = app.alerts["Rename pattern"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.textFields.firstMatch.typeText("Verse")
+        alert.buttons["Rename"].tap()
+        expect(element("pattern-title"), toRead: "Verse")
+
+        row.swipeLeft()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        app.buttons["patterns-done"].tap()
+        // The pattern on the pads stays, unsaved.
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(element("pattern-menu").value as? String, "Not saved")
+    }
+
+    // MARK: The bridge to Listen
+
+    /// A pattern played on the keys becomes a loop in Listen, read at the tempo it was made at.
+    func testAPatternIsReadInListen() throws {
+        launch(in: "play")
+        element("tempo").tap()
+        XCTAssertTrue(element("tempo-up").waitForExistence(timeout: 5))
+        element("tempo-up").tap()
+        expect(element("tempo-readout"), toRead: "101 BPM")
+        element("play-prompt").tap()
+
+        addLayer()
+        addLayer()
+        XCTAssertEqual(element("layer-2").label, "Keys")
+        // A chord of C: the first tap is on the loop's first step, the others where they land.
+        pad(0).tap()
+        pad(2).tap()
+        pad(4).tap()
+        XCTAssertEqual(element("layer-2").value as? String, "selected, 3 hits")
+
+        pick("Read it in Listen", from: "pattern-menu")
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+        expect(element("prompt"), toRead: "Looping. Tap to clear")
+        XCTAssertFalse(element("play-prompt").exists)
+        expect(element("tempo"), toRead: "101 BPM")
+        // One chord all the way round, so the sounding chord never changes: that it is named is
+        // the sign the loop is being read.
+        XCTAssertTrue(element("chord-0").waitForExistence(timeout: 10))
+
+        // The pattern is still on the pads, stopped by the switch as any visit to Listen stops it.
+        choose("Play")
+        XCTAssertEqual(element("layer-2").value as? String, "selected, 3 hits")
+    }
+
+    /// Open a menu in the setup row and choose from it.
+    private func pick(_ choice: String, from menu: String) {
+        element(menu).tap()
+        let item = app.buttons[choice]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "no \(choice) in \(menu)")
+        item.tap()
+    }
+
+    private func pad(_ index: Int) -> XCUIElement {
+        element("pad-\(index)")
+    }
+
+    /// The transport's value names the beat being heard: within four seconds it names two.
+    private func expectTheLoopToMove(file: StaticString = #filePath, line: UInt = #line) {
+        let transport = app.buttons["play-transport"]
+        var heard = Set<String>()
+        for _ in 0..<16 where heard.count < 2 {
+            if let value = transport.value as? String, value.hasPrefix("Beat") {
+                heard.insert(String(value.prefix { $0 != "," }))
+            }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        XCTAssertGreaterThanOrEqual(heard.count, 2, "heard \(heard.sorted())", file: file, line: line)
+    }
+
+    private func launch(in mode: String) {
+        app.launchArguments += ["-mode", mode]
+        app.launch()
+        XCTAssertTrue(app.segmentedControls["mode-picker"].waitForExistence(timeout: 15))
+    }
+
+    private func choose(_ mode: String) {
+        app.segmentedControls["mode-picker"].buttons[mode].tap()
+    }
+
+    private func recordLoop() {
+        let button = app.buttons["loop-button"]
+        XCTAssertTrue(button.waitForExistence(timeout: 15))
+        expect(element("prompt"), toRead: "Tap on the first beat to start a loop")
+        tapLoopButton()
+        sleep(1)
+        tapLoopButton()
+        XCTAssertTrue(element("tempo").waitForExistence(timeout: 10), "no analysis appeared")
+    }
+
+    private func tapLoopButton() {
+        app.buttons["loop-button"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    private func expectThePlayheadToMove(file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons["loop-button"]
+        var heard = Set<String>()
+        for _ in 0..<12 where heard.count < 2 {
+            if let value = button.value as? String, !value.isEmpty { heard.insert(value) }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(heard.count, 2, "heard \(heard.sorted())", file: file, line: line)
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func expect(_ element: XCUIElement, toRead text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let matches = NSPredicate(format: "label == %@", text)
+        let expectation = XCTNSPredicateExpectation(predicate: matches, object: element)
+        let result = XCTWaiter().wait(for: [expectation], timeout: 10)
+        XCTAssertEqual(result, .completed, "expected \"\(text)\", found \"\(element.label)\"", file: file, line: line)
+    }
+}

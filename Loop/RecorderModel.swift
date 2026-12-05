@@ -7,7 +7,7 @@ import Observation
 /// plays while its chords, key and tempo are worked out.
 @MainActor
 @Observable
-final class RecorderModel {
+final class RecorderModel: AudioBreaksDelegate {
     enum Phase: Equatable {
         case idle
         case recording(since: Date)
@@ -16,6 +16,8 @@ final class RecorderModel {
     }
 
     private(set) var phase: Phase = .idle
+    /// Audio handed over by the play mode, waiting for Listen's audio to be up.
+    @ObservationIgnored private var handedOver: (Audio, LoopReading.Reading)?
     /// The reading of the playing loop (analysis, readings, corrections, reruns); set once the
     /// analysis script has loaded.
     private(set) var reading: LoopReading?
@@ -59,11 +61,9 @@ final class RecorderModel {
     private(set) var isPaused = false
     /// A media services reset came while suspended: the engine is rebuilt when the screen returns.
     private var needsRebuild = false
-    /// Tasks that turn interruptions and media services resets into `audioBroke`,
-    /// `audioReturned` and `audioReset`.
-    private var watchers: [Task<Void, Never>] = []
-    /// The task that watches the engine's route changes; replaced with the engine.
-    private var routeWatcher: Task<Void, Never>?
+    /// Turns interruptions, media services resets and route changes into `audioBroke`,
+    /// `interruptionEnded`, `audioReturned` and `audioReset`.
+    private let breaks = AudioBreaks()
 
     init(
         usesDemoInput: Bool = UserDefaults.standard.bool(forKey: "demoInput"),
@@ -113,8 +113,10 @@ final class RecorderModel {
         }
         if !prepared {
             prepared = true
-            watchBreaks()
+            breaks.start(delegate: self)
+            breaks.watchRoutes(engine.configurationChanges())
         }
+        takeHandedOver()
     }
 
     private func makeReading(_ analyzer: LoopAnalyzer) -> LoopReading {
@@ -263,6 +265,22 @@ final class RecorderModel {
         }
     }
 
+    /// Play audio made elsewhere in the app (a pattern from the play mode) as the loop, read
+    /// with the beats its maker knows it has. Listen may be off screen, or never yet shown:
+    /// the audio waits until Listen's own audio is up.
+    func open(audio: Audio, beats: Int, beatsPerBar: Int) {
+        handedOver = (audio, LoopReading.Reading(beats: beats, beatsPerBar: beatsPerBar))
+        takeHandedOver()
+    }
+
+    private func takeHandedOver() {
+        guard let (audio, known) = handedOver, prepared, !isSuspended, !isPaused, reading != nil else { return }
+        handedOver = nil
+        clear()
+        start(audio)
+        reading?.read(audio, as: known, corrections: Corrections())
+    }
+
     /// Remove a saved loop and its audio. A loop that is playing goes on playing, unsaved.
     func delete(_ saved: SavedLoop) {
         if savedLoop == saved { savedLoop = nil }
@@ -333,7 +351,7 @@ final class RecorderModel {
             Log.audio.error("Audio engine did not rebuild: \(error, privacy: .public)")
             phase = .failed("The audio could not start. Close other audio apps and try again.")
         }
-        watchRoutes()
+        breaks.watchRoutes(engine.configurationChanges())
     }
 
     /// The app went to the background: stop all audio.
@@ -354,53 +372,7 @@ final class RecorderModel {
         isSuspended = false
         isPaused = false
         if needsRebuild { rebuildEngine() } else { audioReturned() }
-    }
-
-    private func watchBreaks() {
-        let center = NotificationCenter.default
-        watchers.append(Task { [weak self] in
-            // `Notification` is not Sendable: reduce it to a Bool inside the sequence.
-            // `Notification` is not Sendable: reduce it to began, or ended with whether to resume.
-            let interruptions = center.notifications(named: AVAudioSession.interruptionNotification)
-                .compactMap { note -> (began: Bool, shouldResume: Bool)? in
-                    guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
-                        let type = AVAudioSession.InterruptionType(rawValue: raw)
-                    else { return nil }
-                    let options = AVAudioSession.InterruptionOptions(
-                        rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-                    return (type == .began, options.contains(.shouldResume))
-                }
-            for await event in interruptions {
-                if event.began {
-                    self?.audioBroke()
-                } else {
-                    self?.interruptionEnded(shouldResume: event.shouldResume)
-                }
-            }
-        })
-        watchers.append(Task { [weak self] in
-            for await _ in center.notifications(named: AVAudioSession.mediaServicesWereLostNotification).map({ _ in () }) {
-                self?.audioBroke()
-            }
-        })
-        watchers.append(Task { [weak self] in
-            for await _ in center.notifications(named: AVAudioSession.mediaServicesWereResetNotification).map({ _ in () }) {
-                self?.audioReset()
-            }
-        })
-        watchRoutes()
-    }
-
-    /// Watch the current engine's route changes, replacing the watcher of the one before.
-    private func watchRoutes() {
-        routeWatcher?.cancel()
-        let changes = engine.configurationChanges()
-        routeWatcher = Task { [weak self] in
-            for await _ in changes {
-                self?.audioBroke()
-                self?.audioReturned()
-            }
-        }
+        takeHandedOver()
     }
 
     /// Seconds into the loop being heard now, on the audio engine's clock (0 before it plays).

@@ -1,0 +1,29 @@
+# 6. Saved patterns
+
+- Status: accepted
+- Date: 2026-12-05
+
+## Context
+
+A loop made in the play mode is not audio: it is a `PlayPattern`, a small value (tempo, meter, length, key, and up to four layers of hits on a grid) that the engine plays by synthesis. A player expects two things of it. What is on the pads should still be there when the app is opened again, without having been asked to save. And a pattern worth keeping should be kept by name, listed, opened and deleted, as loops are ([ADR 0003](0003-saved-loops.md)).
+
+## Options
+
+- **Kept patterns.** A record per pattern in the SwiftData store that already holds saved loops, or a folder of JSON files with code of our own to list, sort and name them.
+- **What a record holds.** The pattern broken into stored fields and relationships (layers, steps, hits), or the pattern whole as JSON with a few fields beside it for the list.
+- **The pattern in hand.** Written into the store as an unnamed record on every change, or as one file outside the store.
+
+## Decision
+
+- A new SwiftData model, `SavedPattern`, in the same container as `SavedLoop`: id, date, the player's name, the pattern as JSON (`PlayPattern` is `Codable`; a full pattern is a few kilobytes), and the tempo, length, meter and layer names the list shows without decoding anything. Adding a model to a store is a change SwiftData migrates by itself.
+- The pattern is stored whole, not as fields. It is only ever read and written whole, the engine wants the value, and the same JSON is what an export would be.
+- `PlayPattern.version` says which format the JSON is in. Reading goes through `PlayPattern.decoded`, which refuses a later version and makes everything else whole (`validated`): settings inside their ranges, every layer with one entry per step, no step over its limit, no note a layer cannot play. A damaged or hand-edited pattern can therefore not reach the engine with a grid of the wrong shape.
+- Save keeps the pattern on the pads: as a new record the first time, and over that record afterwards. Opening a pattern, or starting a new one, replaces what is on the pads and can be undone; an undo that brings the earlier pattern back cuts its tie to the saved record, so saving it then makes a new record and never writes over the one that was opened.
+- The pattern in hand is one JSON file, `working-pattern.json` beside the loops' audio, with the id of the saved pattern it belongs to. It is written a second after the last change and when the mode leaves the screen, and read when the app starts. It is not a record: it would otherwise be in the list, and it changes far more often than anything in the store.
+
+## Consequences
+
+- Stores written before this open as they are, with no patterns. This was checked by installing this build over one that had saved a loop.
+- A field added to `PlayPattern` later needs a default when it is missing from older JSON, or a new `version` with a conversion; the synthesized decoding does not supply defaults by itself.
+- Patterns do not leave the device. Sharing one would be a new decision, like [ADR 0004](0004-sharing-a-loop.md).
+- UI tests launch with `-inMemoryStore 1`, which also turns the working file off, so they start from an empty pattern and leave nothing behind.
