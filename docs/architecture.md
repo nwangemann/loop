@@ -59,6 +59,14 @@ In debug builds `DebugHooks` turns the Darwin notification `app.loop.Loop.resetM
 
 A recording cannot survive a break because the capture buffer assumes gapless chunks on one clock, and a new route can bring a new sample rate.
 
+## Play mode (being built)
+
+A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far only its data model exists, in `LoopCore`, and no screen uses it.
+
+`PlayPattern` is the loop as a value: tempo, `Meter`, bars, swing, and up to four layers (`Track`), each a grid of steps holding up to six `Hit`s. A `Meter` is beats in a bar and grid steps in a beat, and the tempo counts the beat: 4/4 is four beats of four steps, 6/8 two beats of six (the dotted quarter), 7/8 seven beats of two. A pattern holds at most 256 steps.
+
+`PlayTiming` places the steps on whole frames at 48 kHz. Each step's frame is worked out from the start of the loop (`triggerFrame`), not from the step before, so rounding never accumulates and the loop is the same number of frames every pass. Swing delays the odd steps by up to 0.4 of a step, and applies only when a beat has an even number of steps.
+
 ## Shared analysis
 
 The theory code is soundscape's `analyzeLoopFeatures` and what it calls, unchanged. It is measured there against labelled recordings, and this app gets those results by running the same code.

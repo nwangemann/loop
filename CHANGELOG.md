@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- First piece of a play mode (a loop made by playing pads): `PlayPattern` and `PlayTiming` in LoopCore, the pattern as a value and its steps placed on whole frames. Nothing in the app uses them yet.
+
 - Interruptions: when one ends without iOS saying to resume (another app started playing), Loop no longer takes the audio back. It pauses with "Paused. Tap to resume" and waits for a tap or for the app to come back to the screen. Debug builds can post fake interruptions for the UI tests.
 
 - The ring lays out its chord names once per analysis instead of on every frame (they are now `Canvas` symbols), taking text layout out of the 60 Hz drawing loop.
