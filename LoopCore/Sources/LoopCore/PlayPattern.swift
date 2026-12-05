@@ -38,12 +38,43 @@ public struct Hit: Sendable, Codable, Equatable {
     public var length: UInt8
     /// Reserved for timing off the grid; always 0 for now.
     public var offset: Int8
+    /// How often the hit plays, as passes in a hundred: 1 to 99. Nil is every pass.
+    public var chance: UInt8?
+    /// Times the hit sounds within its step, spread evenly: 2 to 4. Nil is once.
+    public var ratchet: UInt8?
 
-    public init(note: UInt8, velocity: UInt8 = 100, length: UInt8 = 1, offset: Int8 = 0) {
+    /// The chances a hit can have short of always, and the times it can sound in its step.
+    public static let chanceRange = 1...99
+    public static let ratchetRange = 2...4
+
+    public init(
+        note: UInt8, velocity: UInt8 = 100, length: UInt8 = 1, offset: Int8 = 0, chance: UInt8? = nil,
+        ratchet: UInt8? = nil
+    ) {
         self.note = note
         self.velocity = velocity
         self.length = length
         self.offset = offset
+        self.chance = chance
+        self.ratchet = ratchet
+    }
+
+    /// Times the hit sounds within its step: 1 without a ratchet.
+    public var sounds: Int { min(max(Int(ratchet ?? 1), 1), Self.ratchetRange.upperBound) }
+
+    /// Whether the hit plays on a pass of the loop (0 is the first since it started). A hit
+    /// with a chance plays on some passes and not others, and which is worked out from the pass
+    /// and the hit's place alone: the same loop started again makes the same choices, so a
+    /// render can be repeated and tested.
+    public func plays(pass: Int, track: Int, step: Int) -> Bool {
+        guard let chance, chance < 100 else { return true }
+        // SplitMix64's finishing steps over the four numbers packed into one.
+        var mixed = UInt64(truncatingIfNeeded: pass) &* 0x9E37_79B9_7F4A_7C15
+        mixed ^= UInt64(truncatingIfNeeded: track) << 48 | UInt64(truncatingIfNeeded: step) << 16 | UInt64(note)
+        mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        mixed ^= mixed >> 31
+        return mixed % 100 < UInt64(chance)
     }
 }
 
@@ -96,7 +127,7 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     }
 
     /// The format of the saved JSON; raised when a field changes meaning.
-    public var version = 1
+    public var version = PlayPattern.currentVersion
     /// Beats a minute.
     public var tempo: Double
     public var meter: Meter

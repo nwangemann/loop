@@ -60,6 +60,22 @@ extension PlayPattern {
         return adding(hit, track: track, step: step)
     }
 
+    /// Give the hit with this note on a step a chance of playing, as passes in a hundred; 100
+    /// or more is every pass. Nothing changes where there is no such hit.
+    public func settingChance(_ percent: Int, track: Int, step: Int, note: UInt8) -> PlayPattern {
+        guard var hit = hit(track: track, step: step, note: note) else { return self }
+        hit.chance = percent >= 100 ? nil : UInt8(max(percent, Hit.chanceRange.lowerBound))
+        return adding(hit, track: track, step: step)
+    }
+
+    /// Make the hit with this note on a step sound `times` within the step, 1 to 4. Nothing
+    /// changes where there is no such hit.
+    public func settingRatchet(_ times: Int, track: Int, step: Int, note: UInt8) -> PlayPattern {
+        guard var hit = hit(track: track, step: step, note: note) else { return self }
+        hit.ratchet = times < Hit.ratchetRange.lowerBound ? nil : UInt8(min(times, Hit.ratchetRange.upperBound))
+        return adding(hit, track: track, step: step)
+    }
+
     /// Take one note (one drum pad) out of every step of a layer.
     public func clearing(track: Int, note: UInt8) -> PlayPattern {
         guard tracks.indices.contains(track) else { return self }

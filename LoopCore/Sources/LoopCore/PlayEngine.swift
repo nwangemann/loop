@@ -83,6 +83,20 @@ public struct PlayEngine: Sendable {
     private var beatClick: DrumVoice
     private var scratch: [Float]
 
+    /// The later sounds of the ratchets on the step that last fired, each waiting for its
+    /// frame. They all fall before the next step, so the most there can be is known.
+    private struct Pending {
+        var frame = 0
+        var track: UInt8 = 0
+        var note: UInt8 = 0
+        var velocity: UInt8 = 0
+        var gate = 0
+    }
+
+    private static let pendingCapacity = maxTracks * slots * (Hit.ratchetRange.upperBound - 1)
+    private var pending: [Pending]
+    private var pendingCount = 0
+
     /// Each track's note repeat, the notes held for it, and the turns it has taken since the
     /// first of them was pressed.
     private var arps: [Arp]
@@ -126,6 +140,7 @@ public struct PlayEngine: Sendable {
         barClick = click(1600)
         beatClick = click(1000)
         scratch = [Float](repeating: 0, count: Self.chunk)
+        pending = [Pending](repeating: Pending(), count: Self.pendingCapacity)
         arps = [Arp](repeating: Arp(), count: Self.maxTracks)
         held = [ArpHeld](repeating: ArpHeld(), count: Self.maxTracks)
         ticks = [Int](repeating: 0, count: Self.maxTracks)
@@ -148,6 +163,7 @@ public struct PlayEngine: Sendable {
         timing = PlayTiming(tempo: tempo, meter: meter, bars: bars, swing: swing, sampleRate: sampleRate)
         frame = Int(Double(frame) / oldFramesPerStep * timing.framesPerStep) % max(1, timing.loopFrames)
         nextStep = firstStep(from: frame)
+        pendingCount = 0
 
         trackCount = min(pattern.tracks.count, Self.maxTracks)
         // A layer that is gone takes its repeat with it; one added later starts without.
@@ -254,6 +270,7 @@ public struct PlayEngine: Sendable {
             frame = 0
             nextStep = 0
             loopCount = 0
+            pendingCount = 0
             // A skip is a promise about the pass under way; stopping ends that pass. Starting
             // keeps them: the tap that starts the loop marks step 0 before it.
             if !playing {
@@ -274,6 +291,7 @@ public struct PlayEngine: Sendable {
             for index in synths.indices { synths[index].choke() }
             barClick.choke()
             beatClick.choke()
+            pendingCount = 0
             for track in 0..<Self.maxTracks { held[track] = ArpHeld() }
         case let .setArp(track, arp):
             let track = Int(track)
@@ -300,7 +318,12 @@ public struct PlayEngine: Sendable {
                     nextStep += 1
                     continue
                 }
-                let stop = nextStep < timing.stepCount ? timing.triggerFrame(nextStep) : timing.loopFrames
+                var stop = nextStep < timing.stepCount ? timing.triggerFrame(nextStep) : timing.loopFrames
+                if pendingCount > 0 {
+                    let due = soundPending()
+                    if due <= frame { continue }
+                    stop = min(stop, due)
+                }
                 count = min(count, stop - frame)
             }
             mix(
@@ -389,18 +412,59 @@ public struct PlayEngine: Sendable {
         }
     }
 
+    /// Sound the ratchets whose frame has come, and give the frame of the earliest still
+    /// waiting (`Int.max` with none). A sound that has gone is replaced by the last in the list.
+    private mutating func soundPending() -> Int {
+        var earliest = Int.max
+        var index = 0
+        while index < pendingCount {
+            let next = pending[index]
+            if next.frame <= frame {
+                if !muted[Int(next.track)] {
+                    sound(track: Int(next.track), note: next.note, velocity: next.velocity, gateFrames: next.gate)
+                }
+                pendingCount -= 1
+                pending[index] = pending[pendingCount]
+            } else {
+                if next.frame < earliest { earliest = next.frame }
+                index += 1
+            }
+        }
+        return earliest
+    }
+
     /// Sound everything on `step`: its hits on every track that is not muted, and the click.
     private mutating func fire(_ step: Int) {
+        // A ratchet divides the time to the next step, which swing makes longer or shorter.
+        let start = timing.triggerFrame(step)
+        let span = (step + 1 < timing.stepCount ? timing.triggerFrame(step + 1) : timing.loopFrames) - start
         for track in 0..<trackCount {
             let base = slot(track, step)
             for index in base..<base + Int(counts[track * Self.maxSteps + step]) {
                 if skips[index] {
                     skips[index] = false
                 } else if !muted[track] {
+                    let hit = hits[index]
+                    guard hit.plays(pass: loopCount, track: track, step: step) else { continue }
+                    let sounds = hit.sounds
+                    if sounds > 1 {
+                        // Each sound of a ratchet lets go before the next.
+                        let gate = Int(0.9 * Double(span) / Double(sounds))
+                        sound(track: track, note: hit.note, velocity: hit.velocity, gateFrames: gate)
+                        var turn = 1
+                        while turn < sounds, pendingCount < Self.pendingCapacity {
+                            pending[pendingCount] = Pending(
+                                frame: start + span * turn / sounds, track: UInt8(track), note: hit.note,
+                                velocity: hit.velocity, gate: gate)
+                            pendingCount += 1
+                            turn += 1
+                        }
+                        continue
+                    }
                     // A sequenced note lets go a tenth of a step before its length is up, so
                     // repeated notes are heard as separate.
-                    let gate = (Double(max(hits[index].length, 1)) - 0.1) * timing.framesPerStep
-                    sound(track: track, note: hits[index].note, velocity: hits[index].velocity, gateFrames: Int(gate))
+                    let gate = (Double(max(hit.length, 1)) - 0.1) * timing.framesPerStep
+                    sound(track: track, note: hit.note, velocity: hit.velocity, gateFrames: Int(gate))
                 }
             }
             if arps[track].isOn, held[track].count > 0, step.isMultiple(of: arps[track].rate) {
@@ -545,6 +609,8 @@ public struct PlayEngine: Sendable {
         let old = timing.framesPerStep
         timing = PlayTiming(tempo: tempo, meter: meter, bars: bars, swing: swing, sampleRate: sampleRate)
         frame = min(Int(Double(frame) / old * timing.framesPerStep), timing.loopFrames - 1)
+        // Their frames were counted at the old tempo: the rest of a ratchet under way is dropped.
+        pendingCount = 0
     }
 
     private func firstStep(from frame: Int) -> Int {

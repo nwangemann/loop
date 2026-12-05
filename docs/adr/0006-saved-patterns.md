@@ -25,5 +25,6 @@ A loop made in the play mode is not audio: it is a `PlayPattern`, a small value 
 
 - Stores written before this open as they are, with no patterns. This was checked by installing this build over one that had saved a loop.
 - A field added to `PlayPattern` later needs a default when it is missing from older JSON, or a new `version` with a conversion; the synthesized decoding does not supply defaults by itself.
+- Version 2 gave a hit two optional fields, `chance` and `ratchet`. They are optional in the JSON too: a hit without them writes no keys, and a version 1 pattern, which has none, reads as hits that always play once. It is written back as version 2. A build from before them refuses a version 2 pattern, as it should: it would play it wrong.
 - Patterns do not leave the device. Sharing one would be a new decision, like [ADR 0004](0004-sharing-a-loop.md).
 - UI tests launch with `-inMemoryStore 1`, which also turns the working file off, so they start from an empty pattern and leave nothing behind.

@@ -3,7 +3,9 @@ import Foundation
 /// A pattern as it is kept on disk: JSON, read back with care, since a file can be damaged or
 /// come from another version of the app.
 extension PlayPattern {
-    public static let currentVersion = 1
+    /// 2 gave a hit its `chance` and `ratchet`. A pattern from version 1 has neither, reads as
+    /// it always played, and is written back as version 2.
+    public static let currentVersion = 2
 
     public enum SavingError: Error, Equatable {
         /// Written by a later version of the app, in a format this one does not know.
@@ -24,7 +26,8 @@ extension PlayPattern {
 
     /// The pattern with everything the engine counts on made true: settings within their
     /// ranges, at least one and at most `maxTracks` layers, every layer with exactly one entry
-    /// per step and no step over `slotsPerStep` hits, every hit a note the layer can play.
+    /// per step and no step over `slotsPerStep` hits, every hit a note the layer can play, with a chance and a ratchet
+    /// inside their ranges or none.
     public func validated() -> PlayPattern {
         var pattern = PlayPattern(tempo: tempo.isFinite ? tempo : 100, meter: Self.usable(meter), bars: bars,
                                   swing: swing.isFinite ? swing : 0)
@@ -47,6 +50,10 @@ extension PlayPattern {
                     hit.velocity = min(max(hit.velocity, 1), 127)
                     hit.length = UInt8(min(max(Int(hit.length), 1), min(count, 255)))
                     hit.offset = 0
+                    hit.chance = hit.chance.flatMap { $0 >= 100 ? nil : max($0, UInt8(Hit.chanceRange.lowerBound)) }
+                    hit.ratchet = hit.ratchet.flatMap {
+                        $0 < Hit.ratchetRange.lowerBound ? nil : min($0, UInt8(Hit.ratchetRange.upperBound))
+                    }
                     return hit
                 }
             }

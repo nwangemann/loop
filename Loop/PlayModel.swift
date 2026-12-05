@@ -399,6 +399,41 @@ final class PlayModel: AudioBreaksDelegate {
             run: "velocity \(selectedTrack) \(step) \(note)")
     }
 
+    /// How often a step of the selected layer plays a note, as passes in a hundred; 100 is always.
+    func setStepChance(_ percent: Int, note: UInt8, step: Int) {
+        apply(pattern.settingChance(percent, track: selectedTrack, step: step, note: note))
+    }
+
+    /// How many times a step of the selected layer sounds a note, 1 to 4.
+    func setStepRatchet(_ times: Int, note: UInt8, step: Int) {
+        apply(pattern.settingRatchet(times, track: selectedTrack, step: step, note: note))
+    }
+
+    // MARK: Generators
+
+    /// How many steps of the first bar hold a note of the selected layer: where a fill starts.
+    func fillCount(note: UInt8) -> Int { pattern.hitsInFirstBar(track: selectedTrack, note: note) }
+
+    /// Write a note of the selected layer as an even rhythm in every bar: `hits` to the bar,
+    /// moved `shift` steps later. Trying one count after another is one undo.
+    func fill(note: UInt8, hits: Int, shift: Int) {
+        apply(
+            pattern.filling(track: selectedTrack, note: note, hits: hits, rotation: shift),
+            run: "fill \(selectedTrack) \(note)")
+    }
+
+    /// The selected layer has hits to change.
+    var canEvolve: Bool { pattern.tracks[selectedTrack].hitCount > 0 }
+
+    /// Change the selected layer a little: a few hits moved, dropped, copied, or played harder
+    /// or softer. Each press is its own undo.
+    func evolve() {
+        apply(PlayGenerators.evolve(pattern, track: selectedTrack, amount: Self.evolveAmount, seed: .random(in: 0 ... .max)))
+    }
+
+    /// The share of a layer's hits one Evolve changes.
+    private static let evolveAmount = 0.2
+
     // MARK: Repeat
 
     /// The selected layer's note repeat.

@@ -585,6 +585,90 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(app.buttons["play-transport"].value as? String, "3 hits")
     }
 
+    private func openTheStepEditor() {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        element("layer-0").tap()
+        let open = app.buttons["layer-steps"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        XCTAssertTrue(element("step-0-0").waitForExistence(timeout: 5))
+    }
+
+    /// Close a popover in the step editor by tapping above it, on the sheet's title.
+    private func tapOutside() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+    }
+
+    func testAStepIsGivenAChanceAndRepeats() throws {
+        openTheStepEditor()
+        let kick = element("step-0-4")
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100")
+
+        // Holding a step opens its chance and repeats, and leaves it on.
+        kick.press(forDuration: 1)
+        let half = app.segmentedControls["step-chance"].buttons["50%"]
+        XCTAssertTrue(half.waitForExistence(timeout: 5))
+        half.tap()
+        app.segmentedControls["step-ratchet"].buttons["3×"].tap()
+        tapOutside()
+        XCTAssertTrue(half.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(kick.value as? String, "On, velocity 100, 50% chance, 3 times")
+
+        // Each was its own edit.
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100, 50% chance")
+
+        // Holding an empty step turns it on and opens the same panel.
+        let snare = element("step-1-8")
+        snare.press(forDuration: 1)
+        let always = app.segmentedControls["step-chance"].buttons["Always"]
+        XCTAssertTrue(always.waitForExistence(timeout: 5))
+        XCTAssertTrue(always.isSelected)
+        app.segmentedControls["step-ratchet"].buttons["2×"].tap()
+        tapOutside()
+        XCTAssertTrue(always.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(snare.value as? String, "On, velocity 100, 2 times")
+
+        // A tap still turns a step off, and the loop plays what is left.
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "Off")
+        app.buttons["steps-done"].tap()
+        XCTAssertTrue(kick.waitForNonExistence(timeout: 5))
+        app.buttons["play-transport"].tap()
+        expectTheLoopToMove()
+    }
+
+    func testFillAndEvolveWriteHits() throws {
+        openTheStepEditor()
+        func kicks() -> [String] { (0..<16).map { element("step-0-\($0)").value as? String ?? "" } }
+        func on() -> [Int] {
+            let values = kicks()
+            return values.indices.filter { values[$0] != "Off" }
+        }
+        XCTAssertFalse(app.buttons["evolve"].isEnabled)
+
+        app.buttons["fill"].tap()
+        let more = app.buttons["fill-hits-Increment"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        for _ in 0..<4 { more.tap() }
+        app.buttons["fill-shift-Increment"].tap()
+        tapOutside()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(on(), [1, 5, 9, 13])
+
+        let filled = kicks()
+        XCTAssertTrue(app.buttons["evolve"].isEnabled)
+        app.buttons["evolve"].tap()
+        XCTAssertNotEqual(kicks(), filled)
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(kicks(), filled)
+        // The whole fill is one undo.
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(on(), [])
+    }
+
     // MARK: Saving
 
     /// A saved pattern comes back, with every layer's hits, after the pads were emptied.
