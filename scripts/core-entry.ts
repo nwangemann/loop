@@ -14,9 +14,9 @@ import {
 } from '@SOUNDSCAPE@/src/core/correction.ts';
 import { keyName, MODES, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
 import { explain, keyLabel, rivalKeyNote } from '@SOUNDSCAPE@/src/core/explain.ts';
-import { keyAt, romanNumeral, tonalityOf, type KeyOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
+import { keyAt, romanNumeral, tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
 import type { GroundTruth, TimedChord } from '@SOUNDSCAPE@/src/testset/score.ts';
-import { chordName, noteName, numeralFlats, usesFlats } from '@SOUNDSCAPE@/src/core/spelling.ts';
+import { chordName, noteName, numeralFlats, rootFlats, usesFlats } from '@SOUNDSCAPE@/src/core/spelling.ts';
 
 interface FlatFeatures {
   readonly length: number;
@@ -117,16 +117,6 @@ export function analyze(
       };
     }),
   });
-}
-
-/**
- * Whether a chord on `root` is written with flats in `key`: as the accidental of its numeral there
- * says (bVI in C is Ab, #IV is F#), or else as the key is written. soundscape's chord timeline
- * spells chords the same way. Taken from the root alone, so a root reads the same whatever the
- * quality, in the analysis and in the chord picker.
- */
-function rootFlats(root: number, key: KeyOf | undefined): boolean {
-  return numeralFlats(key && romanNumeral({ root, quality: 'maj' }, key)?.numeral, key);
 }
 
 /**
