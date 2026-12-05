@@ -466,42 +466,41 @@ final class PlayModeUITests: XCTestCase {
     func testASavedPatternIsOpenedAgain() throws {
         launch(in: "play")
         expect(element("play-prompt"), toRead: Self.idle)
-        let save = app.buttons["save-pattern"]
-        XCTAssertFalse(save.isEnabled)
+        let menu = element("pattern-menu")
+        XCTAssertEqual(menu.value as? String, "Not saved")
 
         pad(0).tap()
         pad(1).tap()
         addLayer()
         pad(2).tap()
-        XCTAssertEqual(save.value as? String, "Not saved")
-        save.tap()
-        XCTAssertEqual(save.value as? String, "Saved")
-        XCTAssertFalse(save.isEnabled)
+        pick("Save", from: "pattern-menu")
+        XCTAssertEqual(menu.value as? String, "Saved")
 
-        app.buttons["patterns-button"].tap()
+        pick("Patterns", from: "pattern-menu")
         XCTAssertTrue(element("pattern-row-0").waitForExistence(timeout: 5))
         XCTAssertEqual(element("pattern-title").label, "4/4 at 100 BPM")
         app.buttons["new-pattern"].tap()
         XCTAssertTrue(element("patterns-list").waitForNonExistence(timeout: 5))
         XCTAssertFalse(element("layer-1").exists)
         XCTAssertEqual(pad(0).value as? String, "No hits")
-        XCTAssertEqual(save.value as? String, "Not saved")
+        XCTAssertEqual(menu.value as? String, "Not saved")
 
-        app.buttons["patterns-button"].tap()
+        pick("Patterns", from: "pattern-menu")
         element("pattern-row-0").tap()
         XCTAssertTrue(element("patterns-list").waitForNonExistence(timeout: 5))
         XCTAssertEqual(pad(0).value as? String, "1 hit")
         XCTAssertEqual(pad(1).value as? String, "1 hit")
         XCTAssertEqual(element("layer-1").value as? String, "1 hit")
-        XCTAssertEqual(save.value as? String, "Saved")
+        XCTAssertEqual(menu.value as? String, "Saved")
         // The loop was playing all along, and plays what was opened.
         expectTheLoopToMove()
 
         // A change makes it unsaved; saving again writes over the same pattern.
         pad(3).tap()
-        XCTAssertEqual(save.value as? String, "Not saved")
-        save.tap()
-        app.buttons["patterns-button"].tap()
+        XCTAssertEqual(menu.value as? String, "Not saved")
+        pick("Save", from: "pattern-menu")
+        XCTAssertEqual(menu.value as? String, "Saved")
+        pick("Patterns", from: "pattern-menu")
         XCTAssertTrue(element("pattern-row-0").waitForExistence(timeout: 5))
         XCTAssertFalse(element("pattern-row-1").exists)
     }
@@ -510,8 +509,8 @@ final class PlayModeUITests: XCTestCase {
         launch(in: "play")
         expect(element("play-prompt"), toRead: Self.idle)
         pad(0).tap()
-        app.buttons["save-pattern"].tap()
-        app.buttons["patterns-button"].tap()
+        pick("Save", from: "pattern-menu")
+        pick("Patterns", from: "pattern-menu")
         let row = element("pattern-row-0")
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
@@ -529,7 +528,41 @@ final class PlayModeUITests: XCTestCase {
         app.buttons["patterns-done"].tap()
         // The pattern on the pads stays, unsaved.
         XCTAssertEqual(pad(0).value as? String, "1 hit")
-        XCTAssertEqual(app.buttons["save-pattern"].value as? String, "Not saved")
+        XCTAssertEqual(element("pattern-menu").value as? String, "Not saved")
+    }
+
+    // MARK: The bridge to Listen
+
+    /// A pattern played on the keys becomes a loop in Listen, read at the tempo it was made at.
+    func testAPatternIsReadInListen() throws {
+        launch(in: "play")
+        element("tempo").tap()
+        XCTAssertTrue(element("tempo-up").waitForExistence(timeout: 5))
+        element("tempo-up").tap()
+        expect(element("tempo-readout"), toRead: "101 BPM")
+        element("play-prompt").tap()
+
+        addLayer()
+        addLayer()
+        XCTAssertEqual(element("layer-2").label, "Keys")
+        // A chord of C: the first tap is on the loop's first step, the others where they land.
+        pad(0).tap()
+        pad(2).tap()
+        pad(4).tap()
+        XCTAssertEqual(element("layer-2").value as? String, "selected, 3 hits")
+
+        pick("Read it in Listen", from: "pattern-menu")
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+        expect(element("prompt"), toRead: "Looping. Tap to clear")
+        XCTAssertFalse(element("play-prompt").exists)
+        expect(element("tempo"), toRead: "101 BPM")
+        // One chord all the way round, so the sounding chord never changes: that it is named is
+        // the sign the loop is being read.
+        XCTAssertTrue(element("chord-0").waitForExistence(timeout: 10))
+
+        // The pattern is still on the pads, stopped by the switch as any visit to Listen stops it.
+        choose("Play")
+        XCTAssertEqual(element("layer-2").value as? String, "selected, 3 hits")
     }
 
     /// Open a menu in the setup row and choose from it.

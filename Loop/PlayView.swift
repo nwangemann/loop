@@ -5,12 +5,14 @@ import SwiftUI
 /// with its hits on it, its centre starts and stops it, and the pads below play into it.
 struct PlayView: View {
     let model: PlayModel
+    /// Hand the pattern to Listen as a loop.
+    var readInListen: () -> Void = {}
     @Environment(\.scenePhase) private var scenePhase
     @State private var lights = PadLights()
 
     var body: some View {
         VStack(spacing: 0) {
-            PlaySetup(model: model)
+            PlaySetup(model: model, readInListen: readInListen)
             LayerStrip(model: model)
                 .padding(.top, 8)
             Spacer(minLength: 12)

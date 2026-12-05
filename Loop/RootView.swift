@@ -1,3 +1,4 @@
+import LoopCore
 import SwiftUI
 
 /// The app's two modes. Listen records what is played into the microphone and names it; Play
@@ -28,6 +29,8 @@ struct RootView: View {
     @State private var recorder: RecorderModel
     @State private var play: PlayModel
     @Environment(\.scenePhase) private var scenePhase
+    /// A pattern is being turned into audio for Listen.
+    @State private var isBouncing = false
 
     /// Both modes keep what they save in one library.
     init() {
@@ -48,7 +51,7 @@ struct RootView: View {
 
             switch mode {
             case .listen: RecorderView(model: recorder)
-            case .play: PlayView(model: play)
+            case .play: PlayView(model: play, readInListen: readInListen)
             }
         }
         .background(Color("Background").ignoresSafeArea())
@@ -64,6 +67,21 @@ struct RootView: View {
             case .active: resume(mode)
             default: break
             }
+        }
+    }
+
+    /// Turn Play's pattern into audio and give it to Listen as a loop, read at the tempo and
+    /// meter it was made in. The bounce is worked out off the main thread.
+    private func readInListen() {
+        guard !isBouncing, !play.pattern.isEmpty else { return }
+        isBouncing = true
+        let pattern = play.pattern
+        Task {
+            let audio = await Task.detached { PlayBounce.render(pattern) }.value
+            isBouncing = false
+            recorder.open(
+                audio: audio, beats: pattern.bars * pattern.meter.beatsPerBar, beatsPerBar: pattern.meter.beatsPerBar)
+            mode = .listen
         }
     }
 

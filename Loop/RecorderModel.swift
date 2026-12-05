@@ -16,6 +16,8 @@ final class RecorderModel: AudioBreaksDelegate {
     }
 
     private(set) var phase: Phase = .idle
+    /// Audio handed over by the play mode, waiting for Listen's audio to be up.
+    @ObservationIgnored private var handedOver: (Audio, LoopReading.Reading)?
     /// The reading of the playing loop (analysis, readings, corrections, reruns); set once the
     /// analysis script has loaded.
     private(set) var reading: LoopReading?
@@ -114,6 +116,7 @@ final class RecorderModel: AudioBreaksDelegate {
             breaks.start(delegate: self)
             breaks.watchRoutes(engine.configurationChanges())
         }
+        takeHandedOver()
     }
 
     private func makeReading(_ analyzer: LoopAnalyzer) -> LoopReading {
@@ -262,6 +265,22 @@ final class RecorderModel: AudioBreaksDelegate {
         }
     }
 
+    /// Play audio made elsewhere in the app (a pattern from the play mode) as the loop, read
+    /// with the beats its maker knows it has. Listen may be off screen, or never yet shown:
+    /// the audio waits until Listen's own audio is up.
+    func open(audio: Audio, beats: Int, beatsPerBar: Int) {
+        handedOver = (audio, LoopReading.Reading(beats: beats, beatsPerBar: beatsPerBar))
+        takeHandedOver()
+    }
+
+    private func takeHandedOver() {
+        guard let (audio, known) = handedOver, prepared, !isSuspended, !isPaused, reading != nil else { return }
+        handedOver = nil
+        clear()
+        start(audio)
+        reading?.read(audio, as: known, corrections: Corrections())
+    }
+
     /// Remove a saved loop and its audio. A loop that is playing goes on playing, unsaved.
     func delete(_ saved: SavedLoop) {
         if savedLoop == saved { savedLoop = nil }
@@ -353,6 +372,7 @@ final class RecorderModel: AudioBreaksDelegate {
         isSuspended = false
         isPaused = false
         if needsRebuild { rebuildEngine() } else { audioReturned() }
+        takeHandedOver()
     }
 
     /// Seconds into the loop being heard now, on the audio engine's clock (0 before it plays).

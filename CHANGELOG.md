@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- "Read it in Listen" sends a play pattern to Listen as a loop, where it is named (key, chords, at the tempo it was made at) and can be saved and shared like a recorded one. Save, Patterns and Read it are in one menu in Play's settings row, which now fits a small phone.
+
 - Play mode keeps its patterns. The pattern on the pads is still there the next time the app opens. Save keeps it by name in a list of patterns, from which one can be opened, renamed, deleted, or a new one started ([ADR 0006](docs/adr/0006-saved-patterns.md)).
 
 - Play mode's undo, erase and record, in a row above the pads. Undo goes back up to fifty edits, one at a time, while the loop plays. Erase held with a pad tapped clears that pad; tapped, it clears the next pad tapped, and tapped twice it empties the layer. With Record off the pads only sound.

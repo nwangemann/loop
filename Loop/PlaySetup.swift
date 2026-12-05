@@ -5,6 +5,7 @@ import SwiftUI
 /// All can change while the loop plays.
 struct PlaySetup: View {
     let model: PlayModel
+    var readInListen: () -> Void = {}
     @State private var showsTempo = false
     /// The meter chosen while the loop has hits, waiting for the player to agree to lose them.
     @State private var pendingMeter: Meter?
@@ -42,19 +43,21 @@ struct PlaySetup: View {
 
             Spacer(minLength: 0)
 
-            if model.library != nil {
-                Button("Save", systemImage: model.isSaved ? "checkmark.circle.fill" : "square.and.arrow.down") {
-                    model.save()
+            // One menu, not three buttons: the row has to fit a small phone.
+            Menu {
+                if model.library != nil {
+                    Button(model.isSaved ? "Saved" : "Save", systemImage: "square.and.arrow.down") { model.save() }
+                        .disabled(model.isSaved || (model.pattern.isEmpty && model.savedPattern == nil))
+                    Button("Patterns", systemImage: "list.bullet") { showsPatterns = true }
                 }
-                .labelStyle(.iconOnly)
-                .disabled(model.isSaved || (model.pattern.isEmpty && model.savedPattern == nil))
-                .accessibilityIdentifier("save-pattern")
-                .accessibilityValue(model.isSaved ? "Saved" : "Not saved")
-
-                Button("Patterns", systemImage: "list.bullet") { showsPatterns = true }
+                Button("Read it in Listen", systemImage: "waveform") { readInListen() }
+                    .disabled(model.pattern.isEmpty)
+            } label: {
+                Label("Pattern", systemImage: model.isSaved ? "checkmark.circle" : "ellipsis.circle")
                     .labelStyle(.iconOnly)
-                    .accessibilityIdentifier("patterns-button")
             }
+            .accessibilityIdentifier("pattern-menu")
+            .accessibilityValue(model.isSaved ? "Saved" : "Not saved")
 
             Button("Metronome", systemImage: "metronome") { model.toggleMetronome() }
                 .labelStyle(.iconOnly)
