@@ -21,7 +21,7 @@ Core only (fast loop): `swift test --package-path LoopCore`. Add `-c release` to
 ./scripts/ui-test.sh 40729A3C-1835-4AAA-B6B1-38FC24F1FEF0
 ```
 
-Runs `LoopUITests` in the given simulator (boots it itself; about 20 s with a warm build). Always pass this machine's id: with no argument the script picks a simulator by name ("iPhone 17", or `LOOP_SIMULATOR_NAME`), which may be one another session is using. On failure it prints the failing lines; the full log is `build/ui-test.log`. `check.sh` only compiles the UI tests, so run this after any change to a view.
+Runs every UI test in the given simulator (boots it itself; about 14 minutes for the 53 tests). Name what to run after the id to run less: `play` or `listen` for one mode's tests (about 7 minutes each), or test names (`./scripts/ui-test.sh <id> testTheStepEditorTurnsStepsOnAndOff`, under a minute). A step runs only its own tests; when the full suite runs is in `CLAUDE.md`, "How much to test, and when". Always pass this machine's id: with no argument the script picks a simulator by name ("iPhone 17", or `LOOP_SIMULATOR_NAME`), which may be one another session is using. On failure it prints the failing lines; the full log is `build/ui-test.log`. `check.sh` only compiles the UI tests, so run this after any change to a view.
 
 Tap the loop button with `tapLoopButton()` (a coordinate tap at its centre), not `.tap()` on the element: with the ring inside the button, XCTest's own hit point for it misses, and the second tap of a recording is silently lost (the button stays on "Close loop").
 

@@ -70,14 +70,14 @@ Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.
 
 ```sh
 ./scripts/check.sh     # core tests on the Mac, then a simulator build of the app and UI tests
-./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
+./scripts/ui-test.sh   # every UI test in the iOS Simulator, with the demo input (about 14 minutes)
 ```
 
 To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops or patterns and keeps none. `-mutePlayback 1` plays the loop silently (the UI tests pass it). `-mode play` or `-mode listen` opens the app in that mode, whichever it was last in.
 
 On every push to `main` and every pull request, GitHub Actions runs the LoopCore tests on a hosted Mac (required) and builds the app and its UI tests for the simulator (informative: hosted runners can lag behind the iOS SDK the app needs). The UI tests run only locally.
 
-`ui-test.sh` runs on the simulator named "iPhone 17"; pass a simulator's id to use another (`./scripts/ui-test.sh <id>`), or set `LOOP_SIMULATOR_NAME`.
+`ui-test.sh` runs on the simulator named "iPhone 17"; pass a simulator's id to use another (`./scripts/ui-test.sh <id>`), or set `LOOP_SIMULATOR_NAME`. After the id, name what to run to run less: `play` or `listen` for one mode's tests, or one or more test names.
 
 The analysis script is checked in. To rebuild it from a soundscape checkout beside this one, run `./scripts/build-core.sh` (needs Node 24).
 
