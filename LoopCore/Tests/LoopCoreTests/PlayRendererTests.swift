@@ -162,8 +162,26 @@ private func busy(tracks: Int = 1) -> PlayPattern {
     /// at the same moment do not count against it.
     @Test func tenSecondsOfFourBusyLayersRenderWithRoomToSpare() {
         let renderer = PlayRenderer(pattern: busy(tracks: 4))
-        renderer.send(.setPlaying(true))
         renderer.send(.setMetronome(true))
+        measure(renderer, "four busy drum layers")
+    }
+
+    /// The same budget for the heaviest pattern there can be: busy drums, and three synth
+    /// layers that each keep all six voices sounding (the Lead, which runs two oscillators).
+    @Test func tenSecondsOfDrumsAndEighteenSynthVoicesRenderWithRoomToSpare() {
+        var pattern = busy()
+        for _ in 0..<3 {
+            var layer = PlayPattern.Track(lens: .synth, patch: 2, volume: 0.5, stepCount: pattern.stepCount)
+            for step in stride(from: 0, to: 16, by: 4) {
+                layer.steps[step] = [48, 52, 55, 60, 64, 67].map { Hit(note: $0, length: 4) }
+            }
+            pattern.tracks.append(layer)
+        }
+        measure(PlayRenderer(pattern: pattern), "drums and eighteen synth voices")
+    }
+
+    private func measure(_ renderer: PlayRenderer, _ what: String) {
+        renderer.send(.setPlaying(true))
         var left = [Float](repeating: 0, count: 256)
         var right = left
         var peak: Float = 0
@@ -182,7 +200,7 @@ private func busy(tracks: Int = 1) -> PlayPattern {
         #else
         let budget = 1.0
         #endif
-        print("10 s of four busy drum layers rendered in \(taken) seconds of processor time")
+        print("10 s of \(what) rendered in \(taken) seconds of processor time")
         #expect(peak > 0.1)
         #expect(taken < budget)
     }

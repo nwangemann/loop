@@ -1,0 +1,259 @@
+import Foundation
+
+/// One synth sound as numbers: an oscillator (optionally doubled a few cents apart, optionally
+/// with a second an octave away) through a low-pass filter that opens with each note, shaped by
+/// an attack, decay, sustain and release.
+public struct SynthPatch: Sendable, Equatable {
+    public enum Wave: Sendable, Equatable {
+        case saw, square, triangle, sine
+    }
+
+    public var name: String
+    public var wave = Wave.saw
+    /// A second copy of the oscillator, the two this many cents apart and centred on the note,
+    /// so the pair is in tune. 0 is none.
+    public var detuneCents = 0.0
+    /// A second oscillator `extraOctave` octaves away, at `extraLevel`. Level 0 is none.
+    public var extraWave = Wave.sine
+    public var extraOctave = -1
+    public var extraLevel = 0.0
+    /// The filter's resting cutoff in Hz, and its resonance.
+    public var cutoff = 2000.0
+    public var q = 0.7
+    /// Octaves the cutoff starts above rest on each note, falling back over `filterDecay` seconds.
+    public var filterOctaves = 0.0
+    public var filterDecay = 0.2
+    /// Seconds, except `sustain`, which is a level from 0 to 1.
+    public var attack = 0.005
+    public var decay = 0.2
+    public var sustain = 0.7
+    public var release = 0.2
+    public var level = 0.35
+
+    public static let all = [
+        SynthPatch(
+            name: "Pluck", wave: .saw, cutoff: 900, q: 1.2, filterOctaves: 3, filterDecay: 0.18, attack: 0.002,
+            decay: 0.25, sustain: 0, release: 0.15),
+        SynthPatch(
+            name: "Bass", wave: .square, extraWave: .sine, extraOctave: -1, extraLevel: 0.6, cutoff: 400, q: 1,
+            filterOctaves: 2, filterDecay: 0.15, attack: 0.003, decay: 0.2, sustain: 0.6, release: 0.1, level: 0.45),
+        SynthPatch(
+            name: "Lead", wave: .saw, detuneCents: 8, cutoff: 2500, q: 1.5, filterOctaves: 1, filterDecay: 0.3,
+            attack: 0.005, decay: 0.3, sustain: 0.8, release: 0.2),
+        SynthPatch(
+            name: "Pad", wave: .saw, detuneCents: 12, cutoff: 1500, q: 0.8, filterOctaves: 0.5, filterDecay: 1,
+            attack: 0.4, decay: 0.5, sustain: 0.8, release: 0.8, level: 0.3),
+        SynthPatch(
+            name: "Keys", wave: .triangle, extraWave: .sine, extraOctave: 1, extraLevel: 0.3, cutoff: 3000, q: 0.7,
+            filterOctaves: 1, filterDecay: 0.4, attack: 0.002, decay: 0.6, sustain: 0.2, release: 0.3, level: 0.45),
+    ]
+}
+
+/// One note of a synth layer, made as it plays. Like `DrumVoice`, `render` runs on the audio
+/// thread, allocates nothing, and starts every note from the same state, so a note is the same
+/// samples every time.
+public struct SynthVoice: Sendable {
+    public static let voicesPerTrack = 6
+    static let floor = 0.0005
+    /// Frames between filter retunes: the cutoff moves slowly, and `tan` is not free.
+    private static let retuneEvery = 32
+    private static let chokeSeconds = 0.002
+
+    private enum Stage: Sendable {
+        case attack, decay, release
+    }
+
+    private let sampleRate: Double
+    private let wave: SynthPatch.Wave
+    private let extraWave: SynthPatch.Wave
+    private let detuneRatio: Double
+    private let extraRatio: Double
+    private let extraLevel: Double
+    private let mixScale: Double
+    private let cutoff: Double
+    private let q: Double
+    private let filterOctaves: Double
+    private let sustain: Double
+    private let level: Double
+    private let attackRate: Double
+    private let decayRate: Double
+    private let releaseRate: Double
+    private let filterRate: Double
+    private let chokeCoefficient: Double
+
+    public private(set) var isSounding = false
+    /// The MIDI note sounding, or last sounded.
+    public private(set) var note: UInt8 = 0
+    /// Held by a finger, until `release`; false for a note the sequencer times.
+    public private(set) var isHeld = false
+    /// The caller's count at the trigger, to find the oldest voice.
+    public private(set) var order = 0
+
+    private var age = 0
+    /// Frames until a sequenced note lets go.
+    private var gateLeft = 0
+    private var gain = 0.0
+    private var step = 0.0
+    private var phase = 0.0
+    private var detunedPhase = 0.0
+    private var extraPhase = 0.0
+    private var stage = Stage.attack
+    private var amplitude = 0.0
+    /// 1 at the note's start, falling to 0: how far the filter is open above rest.
+    private var filterEnvelope = 0.0
+    private var filter: PlayFilter
+    private var fade = 1.0
+    private var choked = false
+
+    public init(patch: SynthPatch, sampleRate: Double = PlayTiming.sampleRate) {
+        self.sampleRate = sampleRate
+        wave = patch.wave
+        extraWave = patch.extraWave
+        detuneRatio = patch.detuneCents > 0 ? pow(2, patch.detuneCents / 2400) : 0
+        extraLevel = max(0, patch.extraLevel)
+        extraRatio = pow(2, Double(patch.extraOctave))
+        mixScale = 1 / (1 + extraLevel)
+        cutoff = patch.cutoff
+        q = patch.q
+        filterOctaves = patch.filterOctaves
+        sustain = min(max(patch.sustain, 0), 1)
+        level = patch.level
+        func rate(_ seconds: Double) -> Double { 1 - exp(-1 / (max(seconds, 0.0005) * sampleRate)) }
+        attackRate = rate(patch.attack)
+        decayRate = rate(patch.decay)
+        releaseRate = rate(patch.release)
+        filterRate = rate(patch.filterDecay)
+        chokeCoefficient = exp(-1 / (Self.chokeSeconds * sampleRate))
+        filter = PlayFilter(mode: .lowPass, cutoff: patch.cutoff, q: patch.q, sampleRate: sampleRate)
+    }
+
+    /// Start a note from its beginning. With `gateFrames` it lets go by itself after that many
+    /// frames; without, it is held until `release`.
+    public mutating func trigger(note: UInt8, velocity: UInt8, gateFrames: Int? = nil, order: Int = 0) {
+        isSounding = true
+        self.note = note
+        self.order = order
+        isHeld = gateFrames == nil
+        gateLeft = gateFrames ?? 0
+        age = 0
+        gain = pow(Double(min(max(velocity, 1), 127)) / 127, 1.5)
+        step = 440 * pow(2, (Double(note) - 69) / 12) / sampleRate
+        phase = 0
+        detunedPhase = 0
+        extraPhase = 0
+        stage = .attack
+        amplitude = 0
+        filterEnvelope = 1
+        filter.reset()
+        fade = 1
+        choked = false
+    }
+
+    /// Let the note go: it dies away over the patch's release.
+    public mutating func release() {
+        isHeld = false
+        if isSounding { stage = .release }
+    }
+
+    /// Fade out over a few milliseconds.
+    public mutating func choke() {
+        if isSounding { choked = true }
+    }
+
+    /// Add the next `buffer.count` frames of the note to `buffer`.
+    public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
+        guard isSounding, let output = buffer.baseAddress else { return }
+        let count = buffer.count
+        let detuned = detuneRatio > 0
+        let hasExtra = extraLevel > 0
+        // Detuned, the pair sits either side of the note; alone, the oscillator is on it.
+        let step = detuned ? step / detuneRatio : step
+        let detunedStep = self.step * detuneRatio
+        let extraStep = self.step * extraRatio
+        let scale = level * gain * mixScale
+        var frame = 0
+        while frame < count {
+            if age % Self.retuneEvery == 0 {
+                filter.tune(cutoff: cutoff * pow(2, filterOctaves * filterEnvelope), q: q, sampleRate: sampleRate)
+            }
+
+            var sample = Self.oscillator(wave, phase, step)
+            phase += step
+            if phase >= 1 { phase -= 1 }
+            if detuned {
+                sample = 0.5 * (sample + Self.oscillator(wave, detunedPhase, detunedStep))
+                detunedPhase += detunedStep
+                if detunedPhase >= 1 { detunedPhase -= 1 }
+            }
+            if hasExtra {
+                sample += extraLevel * Self.oscillator(extraWave, extraPhase, extraStep)
+                extraPhase += extraStep
+                if extraPhase >= 1 { extraPhase -= 1 }
+            }
+
+            switch stage {
+            case .attack:
+                amplitude += (1.2 - amplitude) * attackRate
+                if amplitude >= 1 {
+                    amplitude = 1
+                    stage = .decay
+                }
+            case .decay:
+                amplitude += (sustain - amplitude) * decayRate
+            case .release:
+                amplitude -= amplitude * releaseRate
+            }
+            filterEnvelope -= filterEnvelope * filterRate
+
+            output[frame] += Float(filter.process(sample) * amplitude * scale * fade)
+            frame += 1
+            age += 1
+
+            if !isHeld, stage != .release {
+                gateLeft -= 1
+                if gateLeft <= 0 { stage = .release }
+            }
+            if choked {
+                fade *= chokeCoefficient
+                if fade < Self.floor {
+                    isSounding = false
+                    return
+                }
+            }
+            // Dead once it has faded: in release, or decaying towards a sustain of nothing.
+            if amplitude < Self.floor, stage == .release || (stage == .decay && sustain < Self.floor) {
+                isSounding = false
+                return
+            }
+        }
+    }
+
+    /// One sample of a wave at `phase` (0 to 1), `step` being the phase moved each frame. Saw and
+    /// square have their jumps smoothed (polyBLEP) so high notes do not alias.
+    private static func oscillator(_ wave: SynthPatch.Wave, _ phase: Double, _ step: Double) -> Double {
+        switch wave {
+        case .sine:
+            return sin(2 * .pi * phase)
+        case .triangle:
+            return 4 * abs(phase - 0.5) - 1
+        case .saw:
+            return 2 * phase - 1 - blep(phase, step)
+        case .square:
+            let half = phase + 0.5
+            return (phase < 0.5 ? 1 : -1) + blep(phase, step) - blep(half >= 1 ? half - 1 : half, step)
+        }
+    }
+
+    /// The correction around a jump at phase 0, one frame wide on each side.
+    private static func blep(_ phase: Double, _ step: Double) -> Double {
+        if phase < step {
+            let x = phase / step
+            return x + x - x * x - 1
+        }
+        if phase > 1 - step {
+            let x = (phase - 1) / step
+            return x * x + x + x + 1
+        }
+        return 0
+    }
+}

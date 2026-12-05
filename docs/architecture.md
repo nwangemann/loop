@@ -61,13 +61,15 @@ A recording cannot survive a break because the capture buffer assumes gapless ch
 
 ## Play mode (being built)
 
-A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model, its drum sounds, its sequencer and the node that plays it exist, in `LoopCore`, and no screen uses them.
+A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model, its drum and synth sounds, its sequencer and the node that plays it exist, in `LoopCore`, and no screen uses them.
 
 `PlayPattern` is the loop as a value: tempo, `Meter`, bars, swing, and up to four layers (`Track`), each a grid of steps holding up to six `Hit`s. A `Meter` is beats in a bar and grid steps in a beat, and the tempo counts the beat: 4/4 is four beats of four steps, 6/8 two beats of six (the dotted quarter), 7/8 seven beats of two. A pattern holds at most 256 steps.
 
 `PlayTiming` places the steps on whole frames at 48 kHz. Each step's frame is worked out from the start of the loop (`triggerFrame`), not from the step before, so rounding never accumulates and the loop is the same number of frames every pass. Swing delays the odd steps by up to 0.4 of a step, and applies only when a beat has an even number of steps.
 
 **Drums.** There are no sound files. `DrumVoice` makes every drum from two parts: a tone (a sine or triangle whose pitch can fall, or a stack of square waves for metal) and noise through a `PlayFilter` (a two-pole state-variable filter), each with its own decay, summed into a soft clipper. A `DrumPatch` is the numbers for one sound and a `DrumKit` is eight of them, so a new kit is a table, not code. A voice allocates nothing while it renders, and a hit always starts from the same state (phases at zero, the same noise), so the same hit gives the same samples whatever the block size: the tests compare renders exactly. A voice stops itself once its envelopes fall below 0.0005. Pads can share a choke group (the closed hat cuts the open one), which fades the cut voice over about 2 ms. The numbers in the Classic kit are a first pass and have not been tuned by ear.
+
+**Synth.** `SynthVoice` is one note of a synth layer: an oscillator (saw, square, triangle or sine; the saw and square have their jumps smoothed with polyBLEP so high notes do not alias), optionally doubled a few cents apart and centred on the note, optionally with a second oscillator an octave away, through the low-pass `PlayFilter`, whose cutoff starts some octaves open on each note and falls back (retuned every 32 frames). Level follows an attack, decay, sustain and release. A `SynthPatch` is the numbers; there are five (Pluck, Bass, Lead, Pad, Keys), untuned by ear like the drums. A layer has six voices. A note already sounding restarts its own voice; otherwise a free voice is used, and when none is free the one that started first is taken. A note played by hand is held until its `noteOff`; a note the sequencer plays lets go a tenth of a step before its length is up, so repeated notes sound separate. Like the drums, a note is the same samples every time.
 
 **The engine.** `PlayEngine` is the sequencer and the voices it fires, as one plain value with no audio framework in it: `render(left:right:)` fills two buffers, and the tests render it to arrays. It keeps a whole-frame position in the loop and the next step to fire. A render is cut at every step's frame, so a hit starts on its exact frame whatever the block size, and every pass of the loop after the first is the same samples. A new tempo or swing keeps the place counted in steps and never fires a step twice.
 
@@ -83,7 +85,7 @@ Layers are mixed with constant-power pan. The sum is unchanged up to 0.7 and ben
 
 `sourceNode()` wraps the renderer in an `AVAudioSourceNode` (two channels at 48 kHz; the audio engine converts for other hardware). A test plays it through an `AVAudioEngine` rendering offline and gets the engine's own samples.
 
-**Speed.** Ten seconds of four busy drum layers, about twenty voices sounding throughout, render in about 0.13 s in an optimised build and 0.8 s in an unoptimised one (Apple M1 Pro; a phone has not been timed). A test holds this to 1 s and 3 s. The unoptimised figure matters because debug builds of the app are unoptimised; it is why the voices' inner loops are written over raw pointers and the mixing uses Accelerate.
+**Speed.** Ten seconds of four busy drum layers, about twenty voices sounding throughout, render in about 0.13 s in an optimised build and 0.8 s in an unoptimised one; busy drums with eighteen synth voices take 0.10 s and 0.5 s (Apple M1 Pro; a phone has not been timed). Tests hold both to 1 s and 3 s. The unoptimised figure matters because debug builds of the app are unoptimised; it is why the voices' inner loops are written over raw pointers and the mixing uses Accelerate.
 
 ## Shared analysis
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's synth, in LoopCore: `SynthVoice` (band-limited oscillators, a filter that opens with each note, an ADSR envelope) and five `SynthPatch`es. A synth layer has six voices; the engine holds notes played by hand and times the sequenced ones.
+
 - Play mode's audio node, in LoopCore: `PlayRenderer` shares the engine between the audio thread, which never waits, and the main thread, which queues commands and reads a `PlayClock`. `sourceNode()` plays it through `AVAudioEngine`. A test holds its rendering speed.
 
 - Play mode's sequencer, in LoopCore: `PlayEngine` fires a pattern's hits on their exact frames, repeats the loop sample for sample, takes live changes as `PlayCommand`s, and keeps a hand-played hit from sounding twice.

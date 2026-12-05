@@ -32,6 +32,7 @@ public struct PlayEngine: Sendable {
     private static let maxSteps = PlayPattern.maxSteps
     private static let slots = PlayPattern.slotsPerStep
     private static let pads = DrumKit.padCount
+    private static let voices = SynthVoice.voicesPerTrack
     /// Frames mixed at a time; longer renders are done in pieces.
     private static let chunk = 1024
     /// Output below this passes unchanged; above it is bent to stay under 1.
@@ -69,6 +70,12 @@ public struct PlayEngine: Sendable {
 
     /// Eight drum voices for each track, used by the tracks whose lens is drums.
     private var drums: [DrumVoice]
+    /// Six synth voices for each track, used by the tracks whose lens is synth.
+    private var synths: [SynthVoice]
+    /// The synth patch each track's voices were built for; -1 before the first.
+    private var patches: [Int]
+    /// Counts synth notes started, so the oldest can be found.
+    private var noteCount = 0
     private var barClick: DrumVoice
     private var beatClick: DrumVoice
     private var scratch: [Float]
@@ -92,6 +99,10 @@ public struct PlayEngine: Sendable {
         drums = (0..<Self.maxTracks * Self.pads).map {
             DrumVoice(patch: DrumKit.classic.pads[$0 % Self.pads], pad: $0 % Self.pads, sampleRate: sampleRate)
         }
+        synths = (0..<Self.maxTracks * Self.voices).map { _ in
+            SynthVoice(patch: SynthPatch.all[0], sampleRate: sampleRate)
+        }
+        patches = [Int](repeating: 0, count: Self.maxTracks)
         let click = { (hertz: Double) in
             DrumVoice(
                 patch: DrumPatch(
@@ -128,6 +139,15 @@ public struct PlayEngine: Sendable {
             octaves[track] = source.octave
             muted[track] = source.muted
             setGains(track, volume: source.volume, pan: source.pan)
+            if source.lens == .synth {
+                let patch = min(max(source.patch, 0), SynthPatch.all.count - 1)
+                if patches[track] != patch {
+                    patches[track] = patch
+                    for index in track * Self.voices..<(track + 1) * Self.voices {
+                        synths[index] = SynthVoice(patch: SynthPatch.all[patch], sampleRate: sampleRate)
+                    }
+                }
+            }
             if source.lens == .drums {
                 let kit = min(max(source.patch, 0), DrumKit.all.count - 1)
                 if kits[track] != kit {
@@ -157,10 +177,15 @@ public struct PlayEngine: Sendable {
         switch command {
         case let .noteOn(track, note, velocity):
             guard Int(track) < trackCount else { return }
-            sound(track: Int(track), note: note, velocity: velocity)
-        case .noteOff:
-            // Drums ring out by themselves.
-            break
+            sound(track: Int(track), note: note, velocity: velocity, gateFrames: nil)
+        case let .noteOff(track, note):
+            // Drums ring out by themselves; a synth note held by hand is let go.
+            let track = Int(track)
+            guard track < trackCount, lenses[track] == .synth else { return }
+            for index in track * Self.voices..<(track + 1) * Self.voices
+            where synths[index].isHeld && synths[index].note == note {
+                synths[index].release()
+            }
         case let .addHit(track, step, hit, live):
             let track = Int(track), step = Int(step)
             guard track < trackCount, step < timing.stepCount else { return }
@@ -191,7 +216,7 @@ public struct PlayEngine: Sendable {
         case let .setMetronome(on):
             metronomeOn = on
         case let .setTrack(track, _, octave, volume, pan, isMuted):
-            // A new kit needs new voices, which `load` builds: the patch is not changed here.
+            // A new kit or patch needs new voices, which `load` builds: it is not changed here.
             let track = Int(track)
             guard track < trackCount else { return }
             octaves[track] = Int(octave)
@@ -199,6 +224,7 @@ public struct PlayEngine: Sendable {
             setGains(track, volume: volume, pan: pan)
         case .allNotesOff:
             for index in drums.indices { drums[index].choke() }
+            for index in synths.indices { synths[index].choke() }
             barClick.choke()
             beatClick.choke()
         }
@@ -275,14 +301,25 @@ public struct PlayEngine: Sendable {
             else { return }
             let bus = UnsafeMutableBufferPointer(start: mono, count: count)
             let length = vDSP_Length(count)
-            for track in 0..<trackCount where lenses[track] == .drums {
+            for track in 0..<trackCount {
                 var sounding = false
-                for index in track * Self.pads..<(track + 1) * Self.pads where drums[index].isSounding {
-                    if !sounding {
-                        vDSP_vclr(mono, 1, length)
-                        sounding = true
+                switch lenses[track] {
+                case .drums:
+                    for index in track * Self.pads..<(track + 1) * Self.pads where drums[index].isSounding {
+                        if !sounding {
+                            vDSP_vclr(mono, 1, length)
+                            sounding = true
+                        }
+                        drums[index].render(into: bus)
                     }
-                    drums[index].render(into: bus)
+                case .synth:
+                    for index in track * Self.voices..<(track + 1) * Self.voices where synths[index].isSounding {
+                        if !sounding {
+                            vDSP_vclr(mono, 1, length)
+                            sounding = true
+                        }
+                        synths[index].render(into: bus)
+                    }
                 }
                 // A muted track's voices still run down, unheard, so unmuting never plays a tail.
                 guard sounding, !muted[track] else { continue }
@@ -307,7 +344,10 @@ public struct PlayEngine: Sendable {
                 if skips[index] {
                     skips[index] = false
                 } else if !muted[track] {
-                    sound(track: track, note: hits[index].note, velocity: hits[index].velocity)
+                    // A sequenced note lets go a tenth of a step before its length is up, so
+                    // repeated notes are heard as separate.
+                    let gate = (Double(max(hits[index].length, 1)) - 0.1) * timing.framesPerStep
+                    sound(track: track, note: hits[index].note, velocity: hits[index].velocity, gateFrames: Int(gate))
                 }
             }
         }
@@ -320,8 +360,34 @@ public struct PlayEngine: Sendable {
         }
     }
 
-    private mutating func sound(track: Int, note: UInt8, velocity: UInt8) {
-        guard lenses[track] == .drums, Int(note) < Self.pads else { return }
+    /// Start a note. `gateFrames` is how long the sequencer holds a synth note; nil is a note
+    /// held by hand until its `noteOff`.
+    private mutating func sound(track: Int, note: UInt8, velocity: UInt8, gateFrames: Int?) {
+        if lenses[track] == .synth {
+            // The voice already on this note, else a free one, else the one that started first.
+            let first = track * Self.voices
+            var chosen = first
+            var found = false
+            for index in first..<first + Self.voices where synths[index].isSounding && synths[index].note == note {
+                chosen = index
+                found = true
+                break
+            }
+            if !found {
+                for index in first..<first + Self.voices {
+                    if !synths[index].isSounding {
+                        chosen = index
+                        found = true
+                        break
+                    }
+                    if synths[index].order < synths[chosen].order { chosen = index }
+                }
+            }
+            noteCount += 1
+            synths[chosen].trigger(note: note, velocity: velocity, gateFrames: gateFrames, order: noteCount)
+            return
+        }
+        guard Int(note) < Self.pads else { return }
         let first = track * Self.pads
         let group = drums[first + Int(note)].patch.choke
         if group != 0 {
