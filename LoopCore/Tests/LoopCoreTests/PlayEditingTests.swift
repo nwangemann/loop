@@ -352,3 +352,84 @@ import Testing
         #expect(PlayPattern.commands(from: old, to: new) == nil)
     }
 }
+
+@Suite struct PlayLayerTests {
+    @Test func layersAreAddedAsBassThenKeysThenLead() {
+        var pattern = PlayPattern(bars: 2)
+        let first = pattern
+        pattern = pattern.addingTrack()
+        #expect(pattern.tracks.count == 2)
+        #expect(pattern.tracks[1].lens == .synth)
+        #expect(pattern.trackName(1) == "Bass")
+        #expect(pattern.tracks[1].octave == 2)
+        #expect(pattern.tracks[1].steps.count == pattern.stepCount)
+        // A new layer is a change of structure: the engine must load it.
+        #expect(PlayPattern.commands(from: first, to: pattern) == nil)
+        pattern = pattern.addingTrack().addingTrack()
+        #expect((0..<4).map(pattern.trackName) == ["Drums", "Bass", "Keys", "Lead"])
+        #expect(pattern.nextTrack == nil)
+        #expect(pattern.addingTrack() == pattern)
+    }
+
+    @Test func aLayersSettingsAreHeldInRange() {
+        let pattern = PlayPattern().addingTrack().adding(Hit(note: 40), track: 1, step: 3)
+        let changed = pattern.settingTrack(1) {
+            $0.octave = 9
+            $0.volume = 3
+            $0.patch = 99
+            $0.muted = true
+            $0.lens = .drums
+            $0.steps = []
+        }
+        #expect(changed.tracks[1].octave == PlayPattern.octaveRange.upperBound)
+        #expect(changed.tracks[1].volume == 1)
+        #expect(changed.tracks[1].patch == SynthPatch.all.count - 1)
+        #expect(changed.tracks[1].muted)
+        #expect(changed.tracks[1].lens == .synth)
+        #expect(changed.tracks[1].steps == pattern.tracks[1].steps)
+        #expect(pattern.settingTrack(7) { $0.muted = true } == pattern)
+    }
+
+    @Test func muteAndVolumeGoAsCommandsAndAPatchAsALoad() {
+        let pattern = PlayPattern().addingTrack()
+        let muted = pattern.settingTrack(1) { $0.muted = true }
+        #expect(PlayPattern.commands(from: pattern, to: muted)?.count == 1)
+        let other = pattern.settingTrack(1) { $0.patch = 3 }
+        #expect(PlayPattern.commands(from: pattern, to: other) == nil)
+    }
+
+    @Test func aKeyChangeMovesNoNotesAndNeedsNoCommands() {
+        let pattern = PlayPattern().addingTrack().adding(Hit(note: 40), track: 1, step: 0)
+        let moved = pattern.withKey(tonic: 15, mode: "minor")
+        #expect(moved.tonic == 3)
+        #expect(moved.mode == "minor")
+        #expect(moved.tracks == pattern.tracks)
+        #expect(PlayPattern.commands(from: pattern, to: moved) == [])
+    }
+}
+
+@Suite struct PlayScaleTests {
+    @Test func padsClimbTheScaleFromTheTonic() async throws {
+        let analyzer = try LoopAnalyzer()
+        let major = try await analyzer.scale(tonic: 0, mode: "major")
+        #expect(major.intervals == [0, 2, 4, 5, 7, 9, 11])
+        #expect((0..<8).map { major.note(pad: $0, tonic: 0, octave: 4) } == [60, 62, 64, 65, 67, 69, 71, 72])
+        #expect((0..<8).map { major.name(pad: $0, tonic: 0, octave: 4) } == ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"])
+
+        // A minor from A2; the names turn over at C, as octave numbers do.
+        let minor = try await analyzer.scale(tonic: 9, mode: "minor")
+        #expect((0..<8).map { minor.note(pad: $0, tonic: 9, octave: 2) } == [45, 47, 48, 50, 52, 53, 55, 57])
+        #expect((0..<3).map { minor.name(pad: $0, tonic: 9, octave: 2) } == ["A2", "B2", "C3"])
+
+        // Flat keys are spelled with flats.
+        let flat = try await analyzer.scale(tonic: 5, mode: "major")
+        #expect(flat.names[3] == "Bb")
+    }
+
+    @Test func notesStayInsideMIDI() {
+        let scale = PlayScale(intervals: [0, 2, 4, 5, 7, 9, 11], names: ["C", "D", "E", "F", "G", "A", "B"])
+        #expect(scale.note(pad: 7, tonic: 11, octave: 12) == 127)
+        #expect(scale.note(pad: 0, tonic: 0, octave: -5) == 0)
+        #expect(PlayScale(intervals: [], names: []).name(pad: 0, tonic: 0, octave: 4) == "")
+    }
+}

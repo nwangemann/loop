@@ -97,6 +97,58 @@ extension PlayPattern {
         return pattern
     }
 
+    /// The pattern with its pads laid out in another key. The notes in the loop do not move.
+    public func withKey(tonic newTonic: Int, mode newMode: String) -> PlayPattern {
+        var pattern = self
+        pattern.tonic = ((newTonic % 12) + 12) % 12
+        pattern.mode = newMode
+        return pattern
+    }
+
+    /// What the next layer added will be: a bass first, then keys, then a lead.
+    public var nextTrack: Track? {
+        guard tracks.count < Self.maxTracks else { return nil }
+        let synths = tracks.filter { $0.lens == .synth }.count
+        let (patch, octave) = [(1, 2), (4, 4), (2, 4)][min(synths, 2)]
+        return Track(lens: .synth, patch: patch, octave: octave, stepCount: stepCount)
+    }
+
+    /// The pattern with one more layer, empty. Unchanged when it is full.
+    public func addingTrack() -> PlayPattern {
+        guard let track = nextTrack else { return self }
+        var pattern = self
+        pattern.tracks.append(track)
+        return pattern
+    }
+
+    /// The pattern with one layer's settings changed, each held within its range. A layer's
+    /// lens and its hits are not settings: `change` cannot alter them.
+    public func settingTrack(_ index: Int, _ change: (inout Track) -> Void) -> PlayPattern {
+        guard tracks.indices.contains(index) else { return self }
+        var pattern = self
+        var track = pattern.tracks[index]
+        change(&track)
+        track.lens = tracks[index].lens
+        track.steps = tracks[index].steps
+        let patches = track.lens == .synth ? SynthPatch.all.count : DrumKit.all.count
+        track.patch = min(max(track.patch, 0), patches - 1)
+        track.octave = min(max(track.octave, Self.octaveRange.lowerBound), Self.octaveRange.upperBound)
+        track.volume = min(max(track.volume, 0), 1)
+        track.pan = min(max(track.pan, -1), 1)
+        pattern.tracks[index] = track
+        return pattern
+    }
+
+    /// What a layer is called: its kit or its patch.
+    public func trackName(_ index: Int) -> String {
+        guard tracks.indices.contains(index) else { return "" }
+        let track = tracks[index]
+        switch track.lens {
+        case .drums: return "Drums"
+        case .synth: return SynthPatch.all[min(max(track.patch, 0), SynthPatch.all.count - 1)].name
+        }
+    }
+
     /// The pattern at another tempo or swing, each held within its range.
     public func withTempo(_ newTempo: Double) -> PlayPattern {
         var pattern = self

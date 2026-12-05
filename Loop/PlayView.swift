@@ -11,6 +11,8 @@ struct PlayView: View {
     var body: some View {
         VStack(spacing: 0) {
             PlaySetup(model: model)
+            LayerStrip(model: model)
+                .padding(.top, 8)
             Spacer(minLength: 12)
             ring
             Text(prompt)
@@ -21,6 +23,10 @@ struct PlayView: View {
                 .padding(.top, 12)
                 .accessibilityIdentifier("play-prompt")
             Spacer(minLength: 12)
+            if model.selectedIsSynth {
+                SynthRow(model: model)
+                    .padding(.bottom, 10)
+            }
             PadGrid(model: model, lights: lights)
         }
         .padding(.horizontal, 20)
@@ -68,9 +74,13 @@ struct PlayView: View {
     /// The pads of the selected layer that the loop is sounding now, as a bit for each.
     private func lit(at heardFrame: Double?) -> UInt8 {
         guard let heardFrame else { return 0 }
+        let notes = model.padNotes
         return model.pattern
             .hitsSounding(track: model.selectedTrack, heardFrame: heardFrame, window: PlayRing.litFrames)
-            .reduce(0) { mask, hit in hit.note < 8 ? mask | (1 << hit.note) : mask }
+            .reduce(0) { mask, hit in
+                guard let pad = notes.firstIndex(of: hit.note), pad < 8 else { return mask }
+                return mask | (1 << UInt8(pad))
+            }
     }
 
     /// The beat being heard, counted from 0.

@@ -248,6 +248,117 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(metronome.value as? String, "Off")
     }
 
+    // MARK: Layers
+
+    /// A new layer is a bass with the pads; each layer keeps its own hits.
+    func testAddingALayerGivesItThePads() throws {
+        launch(in: "play")
+        addLayer()
+        XCTAssertEqual(element("layer-1").label, "Bass")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, no hits")
+        XCTAssertEqual(element("layer-0").value as? String, "no hits")
+        XCTAssertEqual(pad(0).label, "C2")
+        XCTAssertEqual(pad(7).label, "C3")
+
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        expectTheLoopToMove()
+
+        // The drums are still there, with pads and hits of their own.
+        element("layer-0").tap()
+        XCTAssertEqual(pad(0).label, "Kick")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertFalse(element("play-key").exists)
+        pad(1).tap()
+        XCTAssertEqual(element("layer-0").value as? String, "selected, 1 hit")
+
+        element("layer-1").tap()
+        XCTAssertEqual(pad(0).label, "C2")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertTrue((app.buttons["play-transport"].value as? String ?? "").hasSuffix("2 hits"))
+    }
+
+    /// The octave buttons and the key move the pads; notes already played stay where they are.
+    func testTheOctaveAndKeyMoveThePads() throws {
+        launch(in: "play")
+        addLayer()
+        expect(element("play-key"), toRead: "C major")
+        expect(element("octave-readout"), toRead: "Octave 2")
+        pad(0).tap()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        element("octave-up").tap()
+        expect(element("octave-readout"), toRead: "Octave 3")
+        XCTAssertEqual(pad(0).label, "C3")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+
+        pick("F major", from: "play-key")
+        expect(element("play-key"), toRead: "F major")
+        XCTAssertEqual(pad(0).label, "F3")
+        XCTAssertEqual(pad(3).label, "Bb3")
+
+        element("octave-down").tap()
+        element("octave-down").tap()
+        expect(element("octave-readout"), toRead: "Octave 1")
+        XCTAssertFalse(element("octave-down").isEnabled)
+    }
+
+    /// A tap on the layer that has the pads opens its settings: mute and the sound.
+    func testALayerIsMutedAndGivenAnotherSound() throws {
+        launch(in: "play")
+        addLayer()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        element("layer-1").tap()
+        let mute = app.switches["layer-mute"]
+        XCTAssertTrue(mute.waitForExistence(timeout: 5))
+        // The switch itself, at the row's right end; the middle of the row is its label.
+        mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(mute.value as? String, "1")
+        app.buttons["Pad"].firstMatch.tap()
+        element("play-prompt").tap()
+        XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
+
+        XCTAssertEqual(element("layer-1").label, "Pad")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit, muted")
+        // Muted, the loop goes on round and the layer keeps its hit.
+        expectTheLoopToMove()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        // A long press opens the settings of a layer that does not have the pads.
+        element("layer-0").press(forDuration: 1)
+        XCTAssertTrue(mute.waitForExistence(timeout: 5))
+        // The drums' own switch, off, and no sounds to choose ("Pad" would find the layer).
+        XCTAssertEqual(mute.value as? String, "0")
+        XCTAssertFalse(app.buttons["Keys"].exists)
+        XCTAssertEqual(element("layer-0").value as? String, "selected, no hits")
+    }
+
+    /// Four layers fill the loop: the add button goes.
+    func testTheLoopHoldsFourLayers() throws {
+        launch(in: "play")
+        addLayer()
+        addLayer()
+        addLayer()
+        XCTAssertEqual(element("layer-2").label, "Keys")
+        XCTAssertEqual(element("layer-3").label, "Lead")
+        XCTAssertEqual(element("layer-3").value as? String, "selected, no hits")
+        XCTAssertEqual(pad(0).label, "C4")
+        XCTAssertFalse(element("layer-add").exists)
+    }
+
+    /// The add button works once the scales have come from the analysis script.
+    private func addLayer(file: StaticString = #filePath, line: UInt = #line) {
+        let add = app.buttons["layer-add"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: add)
+        XCTAssertEqual(XCTWaiter().wait(for: [enabled], timeout: 15), .completed, file: file, line: line)
+        add.tap()
+    }
+
     /// Open a menu in the setup row and choose from it.
     private func pick(_ choice: String, from menu: String) {
         element(menu).tap()

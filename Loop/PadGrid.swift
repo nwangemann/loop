@@ -22,13 +22,14 @@ struct PadGrid: View {
 
     var body: some View {
         let names = model.padNames
+        let notes = model.padNotes
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             ForEach(0..<names.count / Self.columns, id: \.self) { row in
                 GridRow {
                     ForEach(0..<Self.columns, id: \.self) { column in
                         let pad = row * Self.columns + column
                         Pad(
-                            name: names[pad], hits: model.pattern.hitCount(track: model.selectedTrack, note: UInt8(pad)),
+                            name: names[pad], hits: model.pattern.hitCount(track: model.selectedTrack, note: notes[pad]),
                             isLit: lights.lit & (1 << pad) != 0,
                             down: { model.padDown(pad, loudness: $0) }, up: { model.padUp(pad) }
                         )
@@ -37,6 +38,48 @@ struct PadGrid: View {
                 }
             }
         }
+    }
+}
+
+/// What only a synth layer has, in a row above its pads: the key the pads are laid out in, and
+/// the octave they start from.
+struct SynthRow: View {
+    let model: PlayModel
+
+    var body: some View {
+        let octave = model.pattern.tracks[model.selectedTrack].octave
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(["major", "minor"], id: \.self) { mode in
+                    Section(mode.capitalized) {
+                        ForEach(model.keyNames.filter { $0.mode == mode }) { key in
+                            Button(key.name) { model.setKey(key) }
+                        }
+                    }
+                }
+            } label: {
+                Text(model.keyName)
+            }
+            .accessibilityIdentifier("play-key")
+
+            Spacer(minLength: 0)
+
+            Button("Octave down", systemImage: "minus") { model.shiftOctave(by: -1) }
+                .labelStyle(.iconOnly)
+                .disabled(octave <= PlayPattern.octaveRange.lowerBound)
+                .accessibilityIdentifier("octave-down")
+            Text("Octave \(octave)")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("octave-readout")
+            Button("Octave up", systemImage: "plus") { model.shiftOctave(by: 1) }
+                .labelStyle(.iconOnly)
+                .disabled(octave >= PlayPattern.octaveRange.upperBound)
+                .accessibilityIdentifier("octave-up")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .lineLimit(1)
     }
 }
 

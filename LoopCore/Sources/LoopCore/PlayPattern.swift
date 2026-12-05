@@ -63,6 +63,8 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     public static let tempoRange = 60.0...200.0
     /// Steps an odd step can be delayed by.
     public static let swingRange = 0.0...0.4
+    /// The octaves a synth layer's lowest pad can sit in.
+    public static let octaveRange = 1...6
 
     public struct Track: Sendable, Codable, Equatable {
         public var lens: Lens
@@ -102,6 +104,10 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     /// Steps each odd step is delayed by, 0 to 0.4. Used only when a beat has an even number of
     /// steps.
     public var swing: Double
+    /// The key the synth pads are laid out in: the tonic's pitch class (C is 0) and the mode by
+    /// soundscape's name. It places the pads; notes already in the loop stay where they are.
+    public var tonic = 0
+    public var mode = "major"
     public var tracks: [Track]
 
     /// An empty pattern with one drum layer. `bars` is cut down until the steps fit `maxSteps`.
