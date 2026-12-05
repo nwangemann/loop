@@ -25,9 +25,16 @@ enum AppMode: String, CaseIterable, Identifiable {
 /// the other is suspended exactly as the background suspends it.
 struct RootView: View {
     @State private var mode = AppMode.stored
-    @State private var recorder = RecorderModel()
-    @State private var play = PlayModel()
+    @State private var recorder: RecorderModel
+    @State private var play: PlayModel
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Both modes keep what they save in one library.
+    init() {
+        let library = LoopLibrary.open()
+        _recorder = State(initialValue: RecorderModel(library: library))
+        _play = State(initialValue: PlayModel(library: library))
+    }
 
     var body: some View {
         VStack(spacing: 0) {

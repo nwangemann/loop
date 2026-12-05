@@ -21,6 +21,11 @@ public enum LoopName {
         name ?? keyName ?? "—"
     }
 
+    /// A saved pattern's heading: the player's name, else its meter and tempo, "4/4 at 100 BPM".
+    public static func patternTitle(name: String?, meter: String, tempo: Double) -> String {
+        name ?? "\(meter) at \(Int(tempo.rounded())) BPM"
+    }
+
     /// What a shared copy is called: the player's name, else key, tempo and date. Made safe as a
     /// file name ("/" and ":" become "-").
     public static func shareName(name: String?, keyName: String?, tempo: Double?, created: Date) -> String {

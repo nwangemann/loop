@@ -100,6 +100,7 @@ struct PlayView: View {
 
     private var prompt: String {
         if let failure = model.failure { return failure }
+        if let notice = model.notice { return notice }
         if model.isPaused { return "Paused. Tap to resume" }
         guard model.isRunning else { return "Starting the audio" }
         if model.isErasing { return "Tap a pad to erase it, or Erase again to empty the layer" }

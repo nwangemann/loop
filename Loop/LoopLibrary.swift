@@ -76,11 +76,58 @@ final class SavedLoop {
     }
 }
 
+/// A pattern the player kept from the play mode. The pattern itself is JSON (`PlayPattern`,
+/// a few kilobytes); beside it is what the list shows without decoding it (ADR 0006).
+@Model
+final class SavedPattern {
+    @Attribute(.unique) var id: UUID
+    var created: Date
+    /// The player's name for it; nil goes by its meter and tempo (`LoopName`).
+    var name: String?
+    /// JSON of `PlayPattern`.
+    var data: Data
+    var tempo: Double
+    var bars: Int
+    /// "4/4".
+    var meter: String
+    /// The layers' names, "Drums", "Bass".
+    var layers: [String]
+
+    init(id: UUID = UUID(), created: Date = .now, pattern: PlayPattern) throws {
+        self.id = id
+        self.created = created
+        data = try pattern.encoded()
+        tempo = pattern.tempo
+        bars = pattern.bars
+        meter = pattern.meter.name
+        layers = pattern.tracks.indices.map(pattern.trackName)
+    }
+
+    /// Take `pattern` in place of the one held.
+    func update(from pattern: PlayPattern) throws {
+        data = try pattern.encoded()
+        tempo = pattern.tempo
+        bars = pattern.bars
+        meter = pattern.meter.name
+        layers = pattern.tracks.indices.map(pattern.trackName)
+    }
+
+    var title: String { LoopName.patternTitle(name: name, meter: meter, tempo: tempo) }
+}
+
+/// The play mode's pattern as it was when the app was last used, and the saved pattern it
+/// belongs to, if any.
+struct WorkingPattern: Codable {
+    var pattern: PlayPattern
+    var saved: UUID?
+}
+
 /// Where saved loops live: the SwiftData store and a folder of audio files.
 @MainActor
 final class LoopLibrary {
     let container: ModelContainer
     let folder: URL
+    private let inMemory: Bool
     var context: ModelContext { container.mainContext }
     /// The files last laid out for sharing each loop, with the name and labels they were made
     /// from. Views ask for them on every render; this keeps that free of file work.
@@ -100,7 +147,8 @@ final class LoopLibrary {
     /// `inMemory` (`-inMemoryStore 1`) gives an empty store and a scratch folder, for UI tests.
     init(inMemory: Bool = UserDefaults.standard.bool(forKey: "inMemoryStore")) throws {
         let configuration = ModelConfiguration(isStoredInMemoryOnly: inMemory)
-        container = try ModelContainer(for: SavedLoop.self, configurations: configuration)
+        container = try ModelContainer(for: SavedLoop.self, SavedPattern.self, configurations: configuration)
+        self.inMemory = inMemory
         let base =
             inMemory
             ? FileManager.default.temporaryDirectory.appendingPathComponent("Loops-\(UUID().uuidString)")
@@ -212,6 +260,80 @@ final class LoopLibrary {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("Share", isDirectory: true)
             .appendingPathComponent(loop.id.uuidString, isDirectory: true)
+    }
+
+    // MARK: Patterns
+
+    /// Keep `pattern` as a new record.
+    func save(_ pattern: PlayPattern) throws -> SavedPattern {
+        do {
+            let saved = try SavedPattern(pattern: pattern)
+            context.insert(saved)
+            do {
+                try context.save()
+            } catch {
+                context.delete(saved)
+                throw error
+            }
+            return saved
+        } catch {
+            Log.library.error("Saving a pattern failed: \(error, privacy: .public)")
+            throw error
+        }
+    }
+
+    func pattern(of saved: SavedPattern) throws -> PlayPattern {
+        do {
+            return try PlayPattern.decoded(from: saved.data)
+        } catch {
+            Log.library.error("Saved pattern \(saved.id, privacy: .public) did not read: \(error, privacy: .public)")
+            throw error
+        }
+    }
+
+    func delete(_ saved: SavedPattern) {
+        context.delete(saved)
+        do {
+            try context.save()
+        } catch {
+            Log.library.error("Deleting saved pattern \(saved.id, privacy: .public) failed: \(error, privacy: .public)")
+        }
+    }
+
+    /// The saved pattern with this id, if it is still there.
+    func savedPattern(_ id: UUID) -> SavedPattern? {
+        var fetch = FetchDescriptor<SavedPattern>(predicate: #Predicate { $0.id == id })
+        fetch.fetchLimit = 1
+        return try? context.fetch(fetch).first
+    }
+
+    /// The file the play mode's pattern is kept in between launches. None with an in-memory
+    /// store, so UI tests always start with an empty pattern and leave nothing behind.
+    private var workingURL: URL? {
+        inMemory ? nil : folder.appendingPathComponent("working-pattern.json")
+    }
+
+    /// The pattern the play mode last held, or nil when there is none or it no longer reads.
+    func loadWorking() -> WorkingPattern? {
+        guard let workingURL, let data = try? Data(contentsOf: workingURL) else { return nil }
+        do {
+            var working = try JSONDecoder().decode(WorkingPattern.self, from: data)
+            guard working.pattern.version <= PlayPattern.currentVersion else { return nil }
+            working.pattern = working.pattern.validated()
+            return working
+        } catch {
+            Log.library.error("The working pattern did not read: \(error, privacy: .public)")
+            return nil
+        }
+    }
+
+    func saveWorking(_ working: WorkingPattern) {
+        guard let workingURL else { return }
+        do {
+            try JSONEncoder().encode(working).write(to: workingURL, options: .atomic)
+        } catch {
+            Log.library.error("The working pattern did not save: \(error, privacy: .public)")
+        }
     }
 
     /// Save changes made to records since the last save. Logged as well as thrown.

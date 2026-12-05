@@ -8,7 +8,13 @@ import Observation
 @Observable
 final class PlayModel: AudioBreaksDelegate {
     /// The loop as the player sees it; the renderer holds its own copy.
-    private(set) var pattern = PlayPattern()
+    private(set) var pattern: PlayPattern
+    /// The saved pattern this one was opened from or saved as, and the pattern as it then was.
+    private(set) var savedPattern: SavedPattern?
+    private var savedAs: PlayPattern?
+    /// Something went wrong that the player should know; said on screen until the next edit.
+    private(set) var notice: String?
+    let library: LoopLibrary?
     /// The loop is going round. It keeps its place through a break in the audio.
     private(set) var isPlaying = false
     /// The layer the pads play.
@@ -49,6 +55,10 @@ final class PlayModel: AudioBreaksDelegate {
     @ObservationIgnored private var erasedWhileHeld = false
     @ObservationIgnored private var wasArmed = false
     @ObservationIgnored private var disarming: Task<Void, Never>?
+    @ObservationIgnored private var autosave: Task<Void, Never>?
+    /// How deep the history was just after a pattern was opened or a new one started. An undo
+    /// that goes below it brings back the pattern from before, which is not the saved one.
+    @ObservationIgnored private var replacedAt: Int?
     @ObservationIgnored private var analyzer: LoopAnalyzer?
     @ObservationIgnored private let renderer: PlayRenderer
     @ObservationIgnored private let audio: PlayAudio
@@ -59,8 +69,20 @@ final class PlayModel: AudioBreaksDelegate {
     /// A media services reset came while suspended: the engine is rebuilt on return.
     @ObservationIgnored private var needsRebuild = false
 
-    init(mutesPlayback: Bool = UserDefaults.standard.bool(forKey: "mutePlayback")) {
-        let renderer = PlayRenderer(pattern: PlayPattern())
+    init(
+        mutesPlayback: Bool = UserDefaults.standard.bool(forKey: "mutePlayback"),
+        library: LoopLibrary? = LoopLibrary.open()
+    ) {
+        self.library = library
+        // The pattern of the last visit, if it was kept.
+        let working = library?.loadWorking()
+        let pattern = working?.pattern ?? PlayPattern()
+        self.pattern = pattern
+        if let id = working?.saved, let saved = library?.savedPattern(id) {
+            savedPattern = saved
+            savedAs = try? library?.pattern(of: saved)
+        }
+        let renderer = PlayRenderer(pattern: pattern)
         self.renderer = renderer
         audio = PlayAudio(renderer: renderer, mutesPlayback: mutesPlayback)
     }
@@ -105,6 +127,7 @@ final class PlayModel: AudioBreaksDelegate {
         guard prepared else { return }
         renderer.send(.allNotesOff)
         held = [:]
+        keepWorking()
         audio.suspend()
         isSuspended = true
         isRunning = false
@@ -147,6 +170,105 @@ final class PlayModel: AudioBreaksDelegate {
             renderer.load(new)
         }
         pattern = new
+        patternChanged()
+    }
+
+    // MARK: Saving
+
+    /// The pattern is kept, and has not changed since.
+    var isSaved: Bool { savedPattern != nil && savedAs == pattern }
+
+    /// Keep the pattern: as a new saved pattern, or over the one it was opened from.
+    func save() {
+        guard let library, !isSaved else { return }
+        do {
+            if let savedPattern {
+                try savedPattern.update(from: pattern)
+                try library.commit()
+            } else {
+                savedPattern = try library.save(pattern)
+            }
+            savedAs = pattern
+            notice = nil
+            keepWorking()
+        } catch {
+            notice = "The pattern could not be saved."
+        }
+    }
+
+    /// Put a saved pattern on the pads. Undo goes back to what was there.
+    func open(_ saved: SavedPattern) {
+        guard let library else { return }
+        do {
+            let opened = try library.pattern(of: saved)
+            replace(with: opened)
+            savedPattern = saved
+            savedAs = opened
+            keepWorking()
+        } catch {
+            notice = "That pattern could not be opened."
+        }
+    }
+
+    /// Start again from an empty pattern. Undo goes back to what was there.
+    func startNew() {
+        replace(with: PlayPattern())
+        savedPattern = nil
+        savedAs = nil
+        keepWorking()
+    }
+
+    private func replace(with new: PlayPattern) {
+        releaseHeld()
+        disarm()
+        notice = nil
+        if new != pattern {
+            history.remember(pattern)
+            replacedAt = history.count
+            send(new)
+        }
+        selectedTrack = 0
+    }
+
+    /// Give a saved pattern the player's name, or with nothing typed its default.
+    func rename(_ saved: SavedPattern, to text: String) {
+        guard let library else { return }
+        let name = LoopName.cleaned(text)
+        guard name != saved.name else { return }
+        saved.name = name
+        do {
+            try library.commit()
+        } catch {
+            notice = "The new name could not be saved."
+        }
+    }
+
+    /// Remove a saved pattern. The one on the pads stays there, unsaved.
+    func delete(_ saved: SavedPattern) {
+        if saved.id == savedPattern?.id {
+            savedPattern = nil
+            savedAs = nil
+        }
+        library?.delete(saved)
+        keepWorking()
+    }
+
+    /// The pattern changed: say nothing stale, and keep it for the next launch once the
+    /// changes pause, so a run of taps is one write.
+    private func patternChanged() {
+        notice = nil
+        autosave?.cancel()
+        autosave = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { self?.keepWorking() }
+        }
+    }
+
+    /// Write the pattern where the next launch finds it.
+    private func keepWorking() {
+        autosave?.cancel()
+        autosave = nil
+        library?.saveWorking(WorkingPattern(pattern: pattern, saved: savedPattern?.id))
     }
 
     func setTempo(_ tempo: Double) { apply(pattern.withTempo(tempo.rounded()), run: "tempo") }
@@ -236,6 +358,14 @@ final class PlayModel: AudioBreaksDelegate {
         disarm()
         send(before)
         selectedTrack = min(selectedTrack, pattern.tracks.count - 1)
+        // Back past an open or a new: this pattern is no longer the saved one's, so saving it
+        // must not write over that. (Once the history is full the depth stops counting and this
+        // can come early; the cost is a second saved copy, never a lost one.)
+        if let replacedAt, history.count < replacedAt {
+            self.replacedAt = nil
+            savedPattern = nil
+            savedAs = nil
+        }
     }
 
     func toggleRecording() { isRecording.toggle() }
@@ -338,6 +468,7 @@ final class PlayModel: AudioBreaksDelegate {
         held[pad] = Held(track: selectedTrack, note: hit.note, step: step, since: audio.now())
         history.remember(pattern)
         pattern = pattern.adding(hit, track: selectedTrack, step: step)
+        patternChanged()
         // `live`: the engine passes over it once if its step is about to come round, so the
         // tap is not heard twice.
         renderer.send(.addHit(track: track, step: UInt16(step), hit: hit, live: true))

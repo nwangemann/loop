@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode keeps its patterns. The pattern on the pads is still there the next time the app opens. Save keeps it by name in a list of patterns, from which one can be opened, renamed, deleted, or a new one started ([ADR 0006](docs/adr/0006-saved-patterns.md)).
+
 - Play mode's undo, erase and record, in a row above the pads. Undo goes back up to fifty edits, one at a time, while the loop plays. Erase held with a pad tapped clears that pad; tapped, it clears the next pad tapped, and tapped twice it empties the layer. With Record off the pads only sound.
 
 - Play mode's layers and synth pads: add up to three synth layers to the drums (a bass, keys, a lead), each with its own hits, mute, volume and sound (Pluck, Bass, Lead, Pad, Keys). A synth layer's pads are the eight notes of the loop's key from the layer's octave; choose any major or minor key, and move the octave from 1 to 6. A held pad writes a note as long as it was held.

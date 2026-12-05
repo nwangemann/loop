@@ -460,6 +460,78 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(pad(0).value as? String, "1 hit")
     }
 
+    // MARK: Saving
+
+    /// A saved pattern comes back, with every layer's hits, after the pads were emptied.
+    func testASavedPatternIsOpenedAgain() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let save = app.buttons["save-pattern"]
+        XCTAssertFalse(save.isEnabled)
+
+        pad(0).tap()
+        pad(1).tap()
+        addLayer()
+        pad(2).tap()
+        XCTAssertEqual(save.value as? String, "Not saved")
+        save.tap()
+        XCTAssertEqual(save.value as? String, "Saved")
+        XCTAssertFalse(save.isEnabled)
+
+        app.buttons["patterns-button"].tap()
+        XCTAssertTrue(element("pattern-row-0").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("pattern-title").label, "4/4 at 100 BPM")
+        app.buttons["new-pattern"].tap()
+        XCTAssertTrue(element("patterns-list").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("layer-1").exists)
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(save.value as? String, "Not saved")
+
+        app.buttons["patterns-button"].tap()
+        element("pattern-row-0").tap()
+        XCTAssertTrue(element("patterns-list").waitForNonExistence(timeout: 5))
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+        XCTAssertEqual(element("layer-1").value as? String, "1 hit")
+        XCTAssertEqual(save.value as? String, "Saved")
+        // The loop was playing all along, and plays what was opened.
+        expectTheLoopToMove()
+
+        // A change makes it unsaved; saving again writes over the same pattern.
+        pad(3).tap()
+        XCTAssertEqual(save.value as? String, "Not saved")
+        save.tap()
+        app.buttons["patterns-button"].tap()
+        XCTAssertTrue(element("pattern-row-0").waitForExistence(timeout: 5))
+        XCTAssertFalse(element("pattern-row-1").exists)
+    }
+
+    func testASavedPatternIsRenamedAndDeleted() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        app.buttons["save-pattern"].tap()
+        app.buttons["patterns-button"].tap()
+        let row = element("pattern-row-0")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+
+        row.swipeRight()
+        element("rename-pattern-0").tap()
+        let alert = app.alerts["Rename pattern"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.textFields.firstMatch.typeText("Verse")
+        alert.buttons["Rename"].tap()
+        expect(element("pattern-title"), toRead: "Verse")
+
+        row.swipeLeft()
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        app.buttons["patterns-done"].tap()
+        // The pattern on the pads stays, unsaved.
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertEqual(app.buttons["save-pattern"].value as? String, "Not saved")
+    }
+
     /// Open a menu in the setup row and choose from it.
     private func pick(_ choice: String, from menu: String) {
         element(menu).tap()
