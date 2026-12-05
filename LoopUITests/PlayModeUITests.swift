@@ -168,6 +168,94 @@ final class PlayModeUITests: XCTestCase {
         expectTheLoopToMove()
     }
 
+    // MARK: Loop setup
+
+    func testTheTempoChangesByButtonAndSlider() throws {
+        launch(in: "play")
+        expect(element("tempo"), toRead: "100 BPM")
+        element("tempo").tap()
+        XCTAssertTrue(element("tempo-up").waitForExistence(timeout: 5))
+        element("tempo-up").tap()
+        expect(element("tempo-readout"), toRead: "101 BPM")
+        element("tempo-down").tap()
+        element("tempo-down").tap()
+        expect(element("tempo-readout"), toRead: "99 BPM")
+
+        app.sliders["tempo-slider"].adjust(toNormalizedSliderPosition: 1)
+        expect(element("tempo-readout"), toRead: "200 BPM")
+        XCTAssertTrue(app.sliders["swing-slider"].isEnabled)
+        app.sliders["swing-slider"].adjust(toNormalizedSliderPosition: 1)
+        XCTAssertNotEqual(app.sliders["swing-slider"].value as? String, "0%")
+
+        // The row behind the panel followed.
+        expect(element("tempo"), toRead: "200 BPM")
+    }
+
+    /// A longer loop repeats what was played; a shorter one keeps its first bars.
+    func testChangingTheLengthRepeatsTheLoop() throws {
+        launch(in: "play")
+        expect(element("bars"), toRead: "1 bar")
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        pick("2 bars", from: "bars")
+        expect(element("bars"), toRead: "2 bars")
+        XCTAssertEqual(pad(0).value as? String, "2 hits")
+        expectTheLoopToMove()
+
+        pick("1 bar", from: "bars")
+        expect(element("bars"), toRead: "1 bar")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
+    /// An empty loop changes meter at once; one with hits asks first, and is emptied.
+    func testChangingTheMeterAsksBeforeClearing() throws {
+        launch(in: "play")
+        expect(element("meter"), toRead: "4/4")
+        pick("3/4", from: "meter")
+        expect(element("meter"), toRead: "3/4")
+
+        pad(1).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        pick("6/8", from: "meter")
+        XCTAssertTrue(app.buttons["Clear and change"].waitForExistence(timeout: 5))
+        // The question is a popover with no Cancel button: a tap outside it says no.
+        element("play-prompt").tap()
+        XCTAssertTrue(app.buttons["Clear and change"].waitForNonExistence(timeout: 5))
+        expect(element("meter"), toRead: "3/4")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+
+        pick("6/8", from: "meter")
+        // Asked a second time, the button is in the tree twice; either is the one on screen.
+        let confirm = app.buttons["Clear and change"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        expect(element("meter"), toRead: "6/8")
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        // Still going round, in the new meter.
+        expectTheLoopToMove()
+    }
+
+    func testTheMetronomeTurnsOnAndOff() throws {
+        launch(in: "play")
+        let metronome = app.buttons["metronome"]
+        XCTAssertTrue(metronome.waitForExistence(timeout: 10))
+        XCTAssertEqual(metronome.value as? String, "Off")
+        metronome.tap()
+        XCTAssertEqual(metronome.value as? String, "On")
+        metronome.tap()
+        XCTAssertEqual(metronome.value as? String, "Off")
+    }
+
+    /// Open a menu in the setup row and choose from it.
+    private func pick(_ choice: String, from menu: String) {
+        element(menu).tap()
+        let item = app.buttons[choice]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "no \(choice) in \(menu)")
+        item.tap()
+    }
+
     private func pad(_ index: Int) -> XCUIElement {
         element("pad-\(index)")
     }

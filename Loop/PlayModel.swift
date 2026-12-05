@@ -13,6 +13,8 @@ final class PlayModel: AudioBreaksDelegate {
     private(set) var isPlaying = false
     /// The layer the pads play.
     private(set) var selectedTrack = 0
+    /// A click on every beat while the loop goes round.
+    private(set) var metronomeOn = false
     /// The audio is rendering.
     private(set) var isRunning = false
     /// The audio could not start; said on screen.
@@ -78,6 +80,37 @@ final class PlayModel: AudioBreaksDelegate {
     }
 
     // MARK: Playing
+
+    // MARK: The loop's settings
+
+    /// Take up an edited pattern: as commands when the engine can be brought to it while it
+    /// plays, else by loading it whole (a new length or meter).
+    private func apply(_ new: PlayPattern) {
+        guard new != pattern else { return }
+        if let commands = PlayPattern.commands(from: pattern, to: new) {
+            for command in commands { renderer.send(command) }
+        } else {
+            renderer.load(new)
+        }
+        pattern = new
+    }
+
+    func setTempo(_ tempo: Double) { apply(pattern.withTempo(tempo.rounded())) }
+
+    func setSwing(_ swing: Double) { apply(pattern.withSwing(swing)) }
+
+    /// Growing repeats the loop from its start; shrinking keeps the first bars.
+    func setBars(_ bars: Int) { apply(pattern.resized(bars: bars)) }
+
+    /// Empties the loop: steps counted in one meter mean nothing in another.
+    func setMeter(_ meter: Meter) { apply(pattern.withMeter(meter)) }
+
+    func toggleMetronome() {
+        metronomeOn.toggle()
+        renderer.send(.setMetronome(metronomeOn))
+    }
+
+    // MARK: Pads
 
     /// The names on the pads of the selected layer.
     var padNames: [String] {

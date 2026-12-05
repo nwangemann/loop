@@ -10,6 +10,7 @@ struct PlayView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            PlaySetup(model: model)
             Spacer(minLength: 12)
             ring
             Text(prompt)

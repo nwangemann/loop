@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's loop settings, in a row above the ring: tempo (60 to 200 BPM, by button or slider) and swing, length (1, 2, 4 or 8 bars; a longer loop repeats what was played), meter (4/4, 3/4, 6/8, 5/4, 7/8; changing it empties the loop, after asking) and a metronome. All change while the loop plays.
+
 - Play mode's first screen: eight drum pads that sound on touch, louder nearer the top; the first tap starts a one-bar loop with that hit on its first step, and later taps land on the nearest step. A ring shows the loop going round with a dot for each hit, and its centre starts and stops it. Pads light as the loop plays them.
 
 - A mode switch at the top of the screen: Listen (the app so far) and Play. Each mode keeps its state while the other is on screen and only the one on screen runs audio. Play's audio engine starts and survives the background, interruptions and a media services reset. `-mode play` opens the app in Play.

@@ -81,6 +81,35 @@ extension PlayPattern {
     /// The largest number of bars this meter allows.
     public var maxBars: Int { max(1, Self.maxSteps / max(1, meter.stepsPerBar)) }
 
+    /// The lengths a player can choose in this meter.
+    public var barChoices: [Int] { [1, 2, 4, 8].filter { $0 <= maxBars } }
+
+    /// The pattern in another meter: the same layers and settings, emptied, since steps counted
+    /// in one meter mean nothing in another. The length is kept if the new meter allows it.
+    public func withMeter(_ newMeter: Meter) -> PlayPattern {
+        guard newMeter != meter else { return self }
+        var pattern = PlayPattern(tempo: tempo, meter: newMeter, bars: bars, swing: swing)
+        pattern.tracks = tracks.map { track in
+            var track = track
+            track.steps = Array(repeating: [], count: pattern.stepCount)
+            return track
+        }
+        return pattern
+    }
+
+    /// The pattern at another tempo or swing, each held within its range.
+    public func withTempo(_ newTempo: Double) -> PlayPattern {
+        var pattern = self
+        pattern.tempo = min(max(newTempo, Self.tempoRange.lowerBound), Self.tempoRange.upperBound)
+        return pattern
+    }
+
+    public func withSwing(_ newSwing: Double) -> PlayPattern {
+        var pattern = self
+        pattern.swing = min(max(newSwing, Self.swingRange.lowerBound), Self.swingRange.upperBound)
+        return pattern
+    }
+
     /// The pattern at another length. Growing repeats what is there from its start; shrinking
     /// keeps the first bars. A note that would run past the new end is cut to fit.
     public func resized(bars newBars: Int) -> PlayPattern {

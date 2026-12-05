@@ -135,6 +135,38 @@ import Testing
     }
 }
 
+@Suite struct PlaySetupTests {
+    @Test func aNewMeterEmptiesTheLayersAndKeepsTheirSettings() {
+        var pattern = PlayPattern(tempo: 90, bars: 4, swing: 0.2).adding(Hit(note: 0), track: 0, step: 3)
+        pattern.tracks.append(PlayPattern.Track(lens: .synth, patch: 3, octave: 2, volume: 0.5, stepCount: 64))
+        pattern = pattern.adding(Hit(note: 40), track: 1, step: 60)
+        let waltz = pattern.withMeter(.threeFour)
+        #expect(waltz.meter == .threeFour && waltz.bars == 4 && waltz.tempo == 90 && waltz.swing == 0.2)
+        #expect(waltz.isEmpty)
+        #expect(waltz.tracks.map(\.steps.count) == [48, 48])
+        #expect(waltz.tracks[1].lens == .synth && waltz.tracks[1].patch == 3 && waltz.tracks[1].octave == 2)
+        #expect(waltz.tracks[1].volume == 0.5)
+        #expect(pattern.withMeter(.fourFour) == pattern)
+        // It needs a load, not commands.
+        #expect(PlayPattern.commands(from: pattern, to: waltz) == nil)
+    }
+
+    @Test func tempoAndSwingAreHeldInRange() {
+        let pattern = PlayPattern()
+        #expect(pattern.withTempo(250).tempo == 200)
+        #expect(pattern.withTempo(10).tempo == 60)
+        #expect(pattern.withTempo(133).tempo == 133)
+        #expect(pattern.withSwing(0.9).swing == 0.4)
+        #expect(pattern.withSwing(-1).swing == 0)
+        #expect(PlayPattern.commands(from: pattern, to: pattern.withTempo(133)) == [.setTempo(133)])
+    }
+
+    @Test func barChoicesFitTheMeter() {
+        #expect(PlayPattern().barChoices == [1, 2, 4, 8])
+        #expect(PlayPattern(meter: Meter(beatsPerBar: 9, stepsPerBeat: 6)).barChoices == [1, 2, 4])
+    }
+}
+
 @Suite struct PlaySoundingTests {
     /// One bar at 120 (6000 frames a step): kick on steps 0 and 15, hat on step 4.
     private var pattern: PlayPattern {
