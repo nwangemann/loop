@@ -16,22 +16,22 @@ final class RecorderModel {
     }
 
     private(set) var phase: Phase = .idle
-    private(set) var analysis: LoopAnalysis?
+    /// The reading of the playing loop (analysis, readings, corrections, reruns); set once the
+    /// analysis script has loaded.
+    private(set) var reading: LoopReading?
+    var analysis: LoopAnalysis? { reading?.analysis }
     /// Work on the loop's features or theory is under way; the controls that start more wait.
-    var isAnalysing: Bool { analysesInFlight > 0 }
-    /// Every reading of the loop's length, best first. soundscape lists them only when it chooses
-    /// the beat count itself, so these come from the first analysis and stay when one is chosen.
-    private(set) var readings: [LoopAnalysis.TempoCandidate] = []
+    var isAnalysing: Bool { reading?.isWorking ?? false }
+    /// Every reading of the loop's length, best first.
+    var readings: [LoopAnalysis.TempoCandidate] { reading?.readings ?? [] }
     /// Length of the loop in seconds.
     private(set) var loopLength = 0.0
-    /// How long the last analysis took, in milliseconds.
-    private(set) var analysisMilliseconds: Int?
+    /// How long the loop's first analysis took, in milliseconds.
+    var analysisMilliseconds: Int? { reading?.milliseconds }
     /// The player's key and chords, applied on every analysis of this loop.
-    private(set) var corrections = Corrections()
+    var corrections: Corrections { reading?.corrections ?? Corrections() }
     /// Every key the player can choose, named by the analysis script.
     private(set) var keyNames: [KeyName] = []
-    /// Every chord the player can set, spelled for the loop's key by the analysis script.
-    private(set) var chordNames: [ChordName] = []
     /// The saved record of the loop that is playing, once saved. Later corrections and readings
     /// are written to it.
     private(set) var savedLoop: SavedLoop?
@@ -43,15 +43,8 @@ final class RecorderModel {
 
     let usesDemoInput: Bool
     private let engine: LoopEngine
-    private var analyzer: LoopAnalyzer?
-    private var features: LoopFeatures?
     /// The loop that is playing, to save.
     private var loop: Audio?
-    /// Counts the loops started and cleared, so work on a loop that has since been replaced is
-    /// dropped instead of landing on the new one (or on its saved record).
-    private var generation = 0
-    /// Analyses started and not yet finished, for `isAnalysing`.
-    private var analysesInFlight = 0
     private var recordingStart = 0.0
     /// Audio has started at least once; breaks before that are ignored.
     private var prepared = false
@@ -102,12 +95,12 @@ final class RecorderModel {
             phase = .failed("The audio could not start. Close other audio apps and try again.")
             return
         }
-        if analyzer == nil {
+        if reading == nil {
             do {
                 let analyzer = try LoopAnalyzer()
                 keyNames = try await analyzer.keyNames()
                 // Kept only once it answers, so a retry after a failure starts it afresh.
-                self.analyzer = analyzer
+                reading = makeReading(analyzer)
             } catch {
                 // Without the script nothing can be read; the app is broken, not the audio.
                 Log.analysis.fault("Analysis script did not load: \(error, privacy: .public)")
@@ -118,6 +111,29 @@ final class RecorderModel {
         if !prepared {
             prepared = true
             watchBreaks()
+        }
+    }
+
+    private func makeReading(_ analyzer: LoopAnalyzer) -> LoopReading {
+        let reading = LoopReading(theory: analyzer)
+        reading.onResult = { [weak self] result, corrections in self?.keep(result, corrections: corrections) }
+        reading.onFailure = { [weak self] error in
+            Log.analysis.error("Analysis failed: \(error, privacy: .public)")
+            guard self?.phase == .looping else { return }
+            self?.phase = .failed("The loop could not be analysed. Tap to try again.")
+        }
+        return reading
+    }
+
+    /// Write a new reading of the playing loop to its saved record, if it is saved.
+    private func keep(_ result: LoopAnalysis, corrections: Corrections) {
+        guard let savedLoop, let library else { return }
+        savedLoop.update(from: result, corrections: corrections)
+        do {
+            try library.commit()
+            Log.library.debug("Saved loop updated with \(result.beats?.count ?? 0) beats")
+        } catch {
+            notice = "Your latest changes to this loop could not be saved."
         }
     }
 
@@ -148,14 +164,9 @@ final class RecorderModel {
 
     func clear() {
         engine.stop()
-        generation += 1
-        analysis = nil
-        readings = []
-        corrections = Corrections()
-        features = nil
+        reading?.clear()
         loop = nil
         savedLoop = nil
-        analysisMilliseconds = nil
         notice = nil
         phase = .idle
     }
@@ -164,7 +175,7 @@ final class RecorderModel {
         do {
             let loop = try engine.cutLoop(from: recordingStart, to: end)
             start(loop)
-            analyse(loop)
+            reading?.read(loop)
         } catch {
             Log.audio.notice("No loop between the taps: \(error, privacy: .public)")
             phase = .failed("That loop was too short to hear. Tap to try again.")
@@ -174,130 +185,33 @@ final class RecorderModel {
     private func start(_ loop: Audio) {
         engine.play(loop)
         self.loop = loop
-        generation += 1
         loopLength = loop.duration
         phase = .looping
     }
 
-    /// Work out the loop's features, then read it: first letting the analysis choose (which lists
-    /// the readings), then, when `reading` is given, as that reading.
-    private func analyse(_ loop: Audio, reading: (beats: Int, beatsPerBar: Int?)? = nil) {
-        analysesInFlight += 1
-        let generation = generation
-        Task {
-            defer { analysesInFlight -= 1 }
-            let clock = ContinuousClock()
-            let started = clock.now
-            let features = await Task.detached(priority: .userInitiated) { Signal.loopFeatures(loop) }.value
-            guard self.generation == generation else { return }
-            self.features = features
-            // When a reading follows, this pass only lists the readings: the saved record is
-            // written once, by the pass that is shown.
-            await runAnalysis(beats: nil, beatsPerBar: nil, persists: reading == nil)
-            if let reading { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
-            guard self.generation == generation else { return }
-            let elapsed = clock.now - started
-            analysisMilliseconds = Int(elapsed / .milliseconds(1))
-        }
-    }
-
     /// Read the loop as twice or half as many beats: the tempo doubles or halves.
-    func scaleBeats(by factor: Double) {
-        guard let scaled = analysis?.beatCount(scaledBy: factor) else { return }
-        let beatsPerBar = analysis?.beatsPerBar
-        Task { await runAnalysis(beats: scaled, beatsPerBar: beatsPerBar) }
-    }
+    func scaleBeats(by factor: Double) { reading?.scaleBeats(by: factor) }
 
     /// Whether the loop can be read at `factor` times its beats (see `LoopAnalysis.beatCount`).
-    func canScaleBeats(by factor: Double) -> Bool {
-        analysis?.beatCount(scaledBy: factor) != nil
-    }
+    func canScaleBeats(by factor: Double) -> Bool { reading?.canScaleBeats(by: factor) ?? false }
 
-    /// Set the loop's key (nil goes back to the detected one) and read the loop again at its
-    /// current tempo.
-    func setKey(_ choice: Corrections.KeyChoice?) {
-        guard corrections.key != choice else { return }
-        corrections.key = choice
-        reread()
-    }
+    /// Set the loop's key (nil goes back to the detected one) and read the loop again.
+    func setKey(_ choice: Corrections.KeyChoice?) { reading?.setKey(choice) }
 
-    /// Set the chord at `index` (nil for "no chord") and read the loop again. The fix is kept by
-    /// the time in the middle of the chord, so it holds when the loop is read at another tempo.
-    func setChord(_ index: Int, to chord: LoopAnalysis.Chord.Value?) {
-        guard let span = analysis?.chords?[index] else { return }
-        var fixes = corrections.chords.filter { !(span.start <= $0.time && $0.time < span.end) }
-        fixes.append(.init(time: (span.start + span.end) / 2, root: chord?.root, quality: chord?.quality))
-        corrections.chords = fixes
-        reread()
-    }
+    /// Set the chord at `index` (nil for "no chord") and read the loop again.
+    func setChord(_ index: Int, to chord: LoopAnalysis.Chord.Value?) { reading?.setChord(index, to: chord) }
 
     /// Go back to the detected chord at `index`.
-    func resetChord(_ index: Int) {
-        guard let span = analysis?.chords?[index] else { return }
-        corrections.chords.removeAll { span.start <= $0.time && $0.time < span.end }
-        reread()
-    }
+    func resetChord(_ index: Int) { reading?.resetChord(index) }
 
     /// The chord the player can set with `root` and `quality`, named for the loop's key.
-    func chordName(root: Int, quality: String) -> String? {
-        chordNames.first { $0.root == root && $0.quality == quality }?.name
-    }
-
-    /// Run the analysis again at the current tempo reading, with the corrections.
-    private func reread() {
-        let beats = analysis?.beats?.count
-        let beatsPerBar = analysis?.beatsPerBar
-        Task { await runAnalysis(beats: beats, beatsPerBar: beatsPerBar) }
-    }
+    func chordName(root: Int, quality: String) -> String? { reading?.chordName(root: root, quality: quality) }
 
     /// Read the loop as one of its other readings.
-    func choose(_ reading: LoopAnalysis.TempoCandidate) {
-        Task { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
-    }
+    func choose(_ candidate: LoopAnalysis.TempoCandidate) { reading?.choose(candidate) }
 
-    /// Whether the loop is being read as `reading` now.
-    func isCurrent(_ reading: LoopAnalysis.TempoCandidate) -> Bool {
-        analysis?.beats?.count == reading.beats && analysis?.beatsPerBar == reading.beatsPerBar
-    }
-
-    /// Read the loop with the corrections and show the result. With `persists`, the result is
-    /// written to the saved record, if the loop is saved.
-    private func runAnalysis(beats: Int?, beatsPerBar: Int?, persists: Bool = true) async {
-        guard let features, let analyzer, phase == .looping else { return }
-        let generation = generation
-        analysesInFlight += 1
-        defer { analysesInFlight -= 1 }
-        do {
-            let result = try await analyzer.analyze(
-                features, beats: beats, beatsPerBar: beatsPerBar, corrections: corrections)
-            // The loop may have been cleared or replaced while the script ran: a result for the
-            // old one must not show, nor be written to the new loop's saved record.
-            guard phase == .looping, self.generation == generation else { return }
-            analysis = result
-            if beats == nil { readings = result.tempoCandidates }
-            if persists, let savedLoop, let library {
-                savedLoop.update(from: result, corrections: corrections)
-                do {
-                    try library.commit()
-                    Log.library.debug("Saved loop updated with \(result.beats?.count ?? 0) beats")
-                } catch {
-                    notice = "Your latest changes to this loop could not be saved."
-                }
-            }
-            if let key = result.keys?.first {
-                do {
-                    let names = try await analyzer.chordNames(in: .init(tonic: key.tonic, mode: key.mode))
-                    if self.generation == generation { chordNames = names }
-                } catch {
-                    Log.analysis.error("Chord names failed for \(key.name, privacy: .public): \(error, privacy: .public)")
-                }
-            }
-        } catch {
-            guard self.generation == generation else { return }
-            Log.analysis.error("Analysis failed: \(error, privacy: .public)")
-            phase = .failed("The loop could not be analysed. Tap to try again.")
-        }
-    }
+    /// Whether the loop is being read as `candidate` now.
+    func isCurrent(_ candidate: LoopAnalysis.TempoCandidate) -> Bool { reading?.isCurrent(candidate) ?? false }
 
     /// Keep the playing loop, with its reading and corrections.
     func save() {
@@ -322,10 +236,11 @@ final class RecorderModel {
             return
         }
         clear()
-        corrections = saved.savedCorrections
         savedLoop = saved
         start(audio)
-        analyse(audio, reading: saved.beats.map { ($0, saved.beatsPerBar) })
+        reading?.read(
+            audio, as: saved.beats.map { LoopReading.Reading(beats: $0, beatsPerBar: saved.beatsPerBar) },
+            corrections: saved.savedCorrections)
     }
 
     /// Give a saved loop the player's name, or with nothing typed put it back to its default.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Analysis reruns move from `RecorderModel` into `LoopReading` in LoopCore, with tests: requests run in the order asked, the latest wins (a superseded request is skipped or its result dropped), a saved loop opens in two passes with only the second kept, and chord fixes hold across readings. Before, each rerun was its own task and their order rested on the buttons being disabled while one ran. A saved loop no longer briefly shows soundscape's own reading before its saved one.
+
 - Continuous integration: GitHub Actions runs the LoopCore tests on every push to `main` and every pull request, and builds the app for the simulator as a non-blocking job. Status badge in the README.
 
 - The ring redraws at most 60 times a second, and pauses under the Loops sheet and while the app is not active: about half the drawing on ProMotion iPhones while a loop plays.
