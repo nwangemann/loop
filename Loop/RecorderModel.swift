@@ -191,7 +191,9 @@ final class RecorderModel {
             let features = await Task.detached(priority: .userInitiated) { Signal.loopFeatures(loop) }.value
             guard self.generation == generation else { return }
             self.features = features
-            await runAnalysis(beats: nil, beatsPerBar: nil)
+            // When a reading follows, this pass only lists the readings: the saved record is
+            // written once, by the pass that is shown.
+            await runAnalysis(beats: nil, beatsPerBar: nil, persists: reading == nil)
             if let reading { await runAnalysis(beats: reading.beats, beatsPerBar: reading.beatsPerBar) }
             guard self.generation == generation else { return }
             let elapsed = clock.now - started
@@ -258,7 +260,9 @@ final class RecorderModel {
         analysis?.beats?.count == reading.beats && analysis?.beatsPerBar == reading.beatsPerBar
     }
 
-    private func runAnalysis(beats: Int?, beatsPerBar: Int?) async {
+    /// Read the loop with the corrections and show the result. With `persists`, the result is
+    /// written to the saved record, if the loop is saved.
+    private func runAnalysis(beats: Int?, beatsPerBar: Int?, persists: Bool = true) async {
         guard let features, let analyzer, phase == .looping else { return }
         let generation = generation
         analysesInFlight += 1
@@ -271,10 +275,11 @@ final class RecorderModel {
             guard phase == .looping, self.generation == generation else { return }
             analysis = result
             if beats == nil { readings = result.tempoCandidates }
-            if let savedLoop, let library {
+            if persists, let savedLoop, let library {
                 savedLoop.update(from: result, corrections: corrections)
                 do {
                     try library.commit()
+                    Log.library.debug("Saved loop updated with \(result.beats?.count ?? 0) beats")
                 } catch {
                     notice = "Your latest changes to this loop could not be saved."
                 }

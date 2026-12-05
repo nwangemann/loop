@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Opening a saved loop writes its record once, from the saved reading, instead of first writing soundscape's own reading and then the saved one. A debug log line (`library` category) notes each write.
+
 - `-mutePlayback 1` plays the loop at zero volume; every UI test launches with it, so a run no longer sounds on the Mac.
 
 - Half time and Double time are greyed out when they cannot apply (half time on an odd beat count, double time past 128 beats), where before they stayed enabled and did nothing. The rule is `LoopAnalysis.beatCount(scaledBy:)` in LoopCore, with tests.
