@@ -7,6 +7,8 @@ struct LayerStrip: View {
     let model: PlayModel
     /// The layer whose settings are open.
     @State private var settings: Int?
+    /// The step editor is open, on the layer that has the pads.
+    @State private var editingSteps = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -24,6 +26,7 @@ struct LayerStrip: View {
         }
         .controlSize(.small)
         .lineLimit(1)
+        .sheet(isPresented: $editingSteps) { StepEditor(model: model) }
     }
 
     private func chip(_ index: Int) -> some View {
@@ -47,7 +50,10 @@ struct LayerStrip: View {
             }
         )
         .popover(isPresented: Binding(get: { settings == index }, set: { if !$0 { settings = nil } })) {
-            LayerSettings(model: model, layer: index)
+            LayerSettings(model: model, layer: index) {
+                settings = nil
+                editingSteps = true
+            }
                 .presentationCompactAdaptation(.popover)
         }
         .accessibilityIdentifier("layer-\(index)")
@@ -70,6 +76,8 @@ struct LayerStrip: View {
 private struct LayerSettings: View {
     let model: PlayModel
     let layer: Int
+    /// Open the step editor in place of these settings.
+    let editSteps: () -> Void
 
     var body: some View {
         // The layer cannot go away while this is open, but a view may outlive its data.
@@ -96,6 +104,9 @@ private struct LayerSettings: View {
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("layer-patch")
                 }
+                Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("layer-steps")
             }
             .padding(16)
             .frame(width: 300)

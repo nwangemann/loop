@@ -39,6 +39,27 @@ extension PlayPattern {
         return pattern
     }
 
+    /// The hit with this note on a step, if there is one.
+    public func hit(track: Int, step: Int, note: UInt8) -> Hit? {
+        guard has(track: track, step: step) else { return nil }
+        return tracks[track].steps[step].first { $0.note == note }
+    }
+
+    /// Turn a step on or off for a note, as a tap in the step editor does: a hit with the note
+    /// is taken out, and where there is none `hit` is put in.
+    public func toggling(_ hit: Hit, track: Int, step: Int) -> PlayPattern {
+        self.hit(track: track, step: step, note: hit.note) == nil
+            ? adding(hit, track: track, step: step) : removing(note: hit.note, track: track, step: step)
+    }
+
+    /// Give the hit with this note on a step another velocity, held to 1 to 127. Nothing
+    /// changes where there is no such hit.
+    public func settingVelocity(_ velocity: Int, track: Int, step: Int, note: UInt8) -> PlayPattern {
+        guard var hit = hit(track: track, step: step, note: note) else { return self }
+        hit.velocity = UInt8(min(max(velocity, 1), 127))
+        return adding(hit, track: track, step: step)
+    }
+
     /// Take one note (one drum pad) out of every step of a layer.
     public func clearing(track: Int, note: UInt8) -> PlayPattern {
         guard tracks.indices.contains(track) else { return self }

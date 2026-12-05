@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's step editor: "Edit steps" in a layer's settings opens the layer as a grid, a row for each pad or note and a column for each step, one bar at a time. A tap turns a step on or off and a drag up or down on a step makes it louder or softer. It works while the loop plays, and undo covers it.
+
 - Play mode's Repeat, in the row above the pads: with it on, a held pad plays again and again on the grid (every sixteenth, eighth or quarter), and on a synth layer the held notes are played one at a time as an arpeggio (up, down, up and down, shuffled, or as played, over one to three octaves). A tap turns it on and off and a long press opens its settings; each layer has its own. With Record on the notes are written into the loop exactly as they sounded, and one undo takes back a whole hold.
 
 - Play mode is documented: a section and screenshots in the README, and [ADR 0005](docs/adr/0005-synthesized-play-engine.md) on why its sound is synthesized and its engine is our own.

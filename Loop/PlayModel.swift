@@ -380,6 +380,25 @@ final class PlayModel: AudioBreaksDelegate {
 
     func toggleRecording() { isRecording.toggle() }
 
+    // MARK: Step editor
+
+    /// The hit of one of the selected layer's notes on a step, if it has one.
+    func stepHit(note: UInt8, step: Int) -> Hit? {
+        pattern.hit(track: selectedTrack, step: step, note: note)
+    }
+
+    /// Turn a step of the selected layer on or off for a note.
+    func toggleStep(note: UInt8, step: Int) {
+        apply(pattern.toggling(Hit(note: note), track: selectedTrack, step: step))
+    }
+
+    /// How hard a step of the selected layer plays a note. A drag is many of these and one undo.
+    func setStepVelocity(_ velocity: Int, note: UInt8, step: Int) {
+        apply(
+            pattern.settingVelocity(velocity, track: selectedTrack, step: step, note: note),
+            run: "velocity \(selectedTrack) \(step) \(note)")
+    }
+
     // MARK: Repeat
 
     /// The selected layer's note repeat.

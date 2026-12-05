@@ -537,6 +537,54 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertFalse(app.buttons["undo"].isEnabled)
     }
 
+    // MARK: Step editor
+
+    /// The step editor, from a layer's settings: a tap turns a step on and off, a drag up plays
+    /// it harder, the bars are paged, and what was made is on the pads afterwards.
+    func testTheStepEditorTurnsStepsOnAndOff() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pick("2 bars", from: "bars")
+        element("layer-0").tap()
+        let open = app.buttons["layer-steps"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+
+        let kick = element("step-0-4")
+        XCTAssertTrue(kick.waitForExistence(timeout: 5))
+        XCTAssertEqual(kick.label, "Kick, step 5")
+        XCTAssertEqual(kick.value as? String, "Off")
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100")
+
+        // A drag up four rows is far enough to reach the top of the range.
+        let hat = element("step-2-0")
+        hat.tap()
+        hat.press(forDuration: 0.2, thenDragTo: element("step-6-0"))
+        XCTAssertEqual(hat.value as? String, "On, velocity 127")
+
+        expect(element("bar-readout"), toRead: "Bar 1 of 2")
+        app.buttons["bar-next"].tap()
+        expect(element("bar-readout"), toRead: "Bar 2 of 2")
+        XCTAssertFalse(kick.exists)
+        element("step-0-16").tap()
+        app.buttons["bar-previous"].tap()
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "Off")
+
+        // Undo, in the sheet, brings the step back.
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100")
+
+        app.buttons["steps-done"].tap()
+        XCTAssertTrue(kick.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(pad(0).value as? String, "2 hits")
+        XCTAssertEqual(pad(2).value as? String, "1 hit")
+        // Nothing started the loop: the editor only writes.
+        XCTAssertEqual(app.buttons["play-transport"].label, "Play")
+        XCTAssertEqual(app.buttons["play-transport"].value as? String, "3 hits")
+    }
+
     // MARK: Saving
 
     /// A saved pattern comes back, with every layer's hits, after the pads were emptied.
