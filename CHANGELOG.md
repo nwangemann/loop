@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Continuous integration: GitHub Actions runs the LoopCore tests on every push to `main` and every pull request, and builds the app for the simulator as a non-blocking job. Status badge in the README.
+
 - The ring redraws at most 60 times a second, and pauses under the Loops sheet and while the app is not active: about half the drawing on ProMotion iPhones while a loop plays.
 
 - Opening a saved loop writes its record once, from the saved reading, instead of first writing soundscape's own reading and then the saved one. A debug log line (`library` category) notes each write.
