@@ -61,7 +61,7 @@ A recording cannot survive a break because the capture buffer assumes gapless ch
 
 ## Play mode (being built)
 
-A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model, its drum and synth sounds, its sequencer and the node that plays it exist, in `LoopCore`, and no screen uses them.
+A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model and editing, its drum and synth sounds, its sequencer and the node that plays it exist, in `LoopCore`, and no screen uses them.
 
 `PlayPattern` is the loop as a value: tempo, `Meter`, bars, swing, and up to four layers (`Track`), each a grid of steps holding up to six `Hit`s. A `Meter` is beats in a bar and grid steps in a beat, and the tempo counts the beat: 4/4 is four beats of four steps, 6/8 two beats of six (the dotted quarter), 7/8 seven beats of two. A pattern holds at most 256 steps.
 
@@ -78,6 +78,12 @@ Small changes arrive as `PlayCommand` values (a pad touched, a hit added or remo
 A hit the player has just played by hand is added as `live`. If its step is less than one step ahead of the sequencer, the engine passes over it once, so a tap slightly early is not heard again a few milliseconds later; a tap slightly late simply waits for the next pass. The tap that starts a stopped loop is written to step 0 the same way and heard once. Stopping returns to the top of the loop.
 
 Layers are mixed with constant-power pan. The sum is unchanged up to 0.7 and bent above it so the output stays within ±1. A muted layer's voices run down unheard. The metronome is a click on each beat, higher on the bar line.
+
+**Editing.** The pattern the player sees is a `PlayPattern` on the main thread; the engine holds its own copy. Edits are functions that return a new pattern (`adding`, `removing`, `clearing(track:)`, `clearing(track:note:)`, `resized(bars:)`), so the pattern before an edit is its undo. Adding follows the engine's rule exactly (same note replaced, oldest pushed out past six), which keeps the two copies alike. Growing a pattern repeats it from its start; shrinking keeps the first bars and cuts notes that would overrun.
+
+`PlayPattern.commands(from:to:)` turns any edit into the commands that bring the engine's copy from one pattern to the other, or says the new pattern must be loaded whole: when the length, meter, number of layers, or a layer's lens or patch changed, or when it would take more than 256 commands. The order of hits within a step is heard (a closed hat cuts an open one only if it comes after it), so a step is patched in place only when the new step is the hits that stay, in their old order, followed by the new ones; otherwise it is emptied and written again. Tests apply the commands to an engine and compare what it holds with the target, step by step.
+
+`PlayGrid.place` gives the step a tap belongs to: the one whose frame is nearest to what the player was hearing, measured round the loop (a tap just before the end is step 0) and by where swung steps actually sound.
 
 **Two threads.** `PlayRenderer` holds the engine for the audio thread and the main thread to share, using `Mutex` from the Synchronization library and no unchecked code. The audio thread never waits. Each render it takes the engine only if it is free, which it always is except during a `load` (it then renders one buffer of silence); takes the queued commands only if the main thread is not in the middle of adding one (otherwise they wait one buffer, about 5 ms); and publishes a `PlayClock` only if nobody is reading it. The main thread's `send` holds its lock for one array write; the queue holds 512 commands and `send` returns false when it is full.
 

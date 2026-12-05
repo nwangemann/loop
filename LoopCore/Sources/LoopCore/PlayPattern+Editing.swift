@@ -1,0 +1,124 @@
+/// Edits to a pattern. Each returns a new pattern and leaves the old one as it was, so the old
+/// one is the undo. An edit that names a track or step the pattern does not have changes nothing.
+extension PlayPattern {
+    /// Commands one edit may become before it is sent as a whole pattern instead.
+    public static let maxCommands = 256
+
+    private func has(track: Int, step: Int) -> Bool {
+        tracks.indices.contains(track) && tracks[track].steps.indices.contains(step)
+    }
+
+    /// Put a hit on a step, by the rule the engine uses: in place of a hit with the same note,
+    /// else at the end, pushing out the step's oldest once it holds `slotsPerStep`.
+    public func adding(_ hit: Hit, track: Int, step: Int) -> PlayPattern {
+        guard has(track: track, step: step) else { return self }
+        var pattern = self
+        var hits = pattern.tracks[track].steps[step]
+        if let same = hits.firstIndex(where: { $0.note == hit.note }) {
+            hits[same] = hit
+        } else {
+            if hits.count >= Self.slotsPerStep { hits.removeFirst(hits.count - Self.slotsPerStep + 1) }
+            hits.append(hit)
+        }
+        pattern.tracks[track].steps[step] = hits
+        return pattern
+    }
+
+    public func removing(note: UInt8, track: Int, step: Int) -> PlayPattern {
+        guard has(track: track, step: step) else { return self }
+        var pattern = self
+        pattern.tracks[track].steps[step].removeAll { $0.note == note }
+        return pattern
+    }
+
+    /// Empty a layer.
+    public func clearing(track: Int) -> PlayPattern {
+        guard tracks.indices.contains(track) else { return self }
+        var pattern = self
+        pattern.tracks[track].steps = Array(repeating: [], count: stepCount)
+        return pattern
+    }
+
+    /// Take one note (one drum pad) out of every step of a layer.
+    public func clearing(track: Int, note: UInt8) -> PlayPattern {
+        guard tracks.indices.contains(track) else { return self }
+        var pattern = self
+        for step in pattern.tracks[track].steps.indices {
+            pattern.tracks[track].steps[step].removeAll { $0.note == note }
+        }
+        return pattern
+    }
+
+    /// The largest number of bars this meter allows.
+    public var maxBars: Int { max(1, Self.maxSteps / max(1, meter.stepsPerBar)) }
+
+    /// The pattern at another length. Growing repeats what is there from its start; shrinking
+    /// keeps the first bars. A note that would run past the new end is cut to fit.
+    public func resized(bars newBars: Int) -> PlayPattern {
+        let newBars = min(max(newBars, 1), maxBars)
+        guard newBars != bars else { return self }
+        var pattern = self
+        let oldCount = stepCount
+        pattern.bars = newBars
+        let newCount = pattern.stepCount
+        for track in pattern.tracks.indices {
+            let old = tracks[track].steps
+            pattern.tracks[track].steps = (0..<newCount).map { step in
+                guard oldCount > 0 else { return [] }
+                return old[step % oldCount].map { hit in
+                    var hit = hit
+                    hit.length = UInt8(min(Int(hit.length), newCount))
+                    return hit
+                }
+            }
+        }
+        return pattern
+    }
+
+    /// The commands that turn an engine holding `old` into one holding `new`, or nil when only
+    /// loading `new` whole will do: the two differ in structure (length, meter, the number of
+    /// layers, a layer's lens or patch), or in more than `maxCommands` ways.
+    public static func commands(from old: PlayPattern, to new: PlayPattern) -> [PlayCommand]? {
+        guard old.meter == new.meter, old.bars == new.bars, old.tracks.count == new.tracks.count,
+            new.tracks.count <= maxTracks
+        else { return nil }
+        var commands: [PlayCommand] = []
+        if old.tempo != new.tempo { commands.append(.setTempo(new.tempo)) }
+        if old.swing != new.swing { commands.append(.setSwing(new.swing)) }
+        for (index, (before, after)) in zip(old.tracks, new.tracks).enumerated() {
+            guard before.lens == after.lens, before.patch == after.patch, before.steps.count == after.steps.count
+            else { return nil }
+            let track = UInt8(index)
+            if before.octave != after.octave || before.volume != after.volume || before.pan != after.pan
+                || before.muted != after.muted
+            {
+                commands.append(
+                    .setTrack(
+                        track: track, patch: UInt8(clamping: after.patch), octave: Int8(clamping: after.octave),
+                        volume: after.volume, pan: after.pan, muted: after.muted))
+            }
+            guard before.steps != after.steps else { continue }
+            if after.hitCount == 0 {
+                commands.append(.clearTrack(track))
+                continue
+            }
+            for step in after.steps.indices where before.steps[step] != after.steps[step] {
+                let was = before.steps[step]
+                let now = Array(after.steps[step].suffix(slotsPerStep))
+                // The engine keeps a step's hits in the order they arrived, and that order is
+                // heard (a closed hat cuts an open one only if it comes after). Hits that stay
+                // keep their places, so the step can be patched only when the new step is those
+                // hits followed by the new ones; otherwise it is emptied and written again.
+                let kept = was.filter { hit in now.contains { $0.note == hit.note } }
+                let patchable = now.count >= kept.count && zip(now, kept).allSatisfy { $0.note == $1.note }
+                for hit in was where !patchable || !now.contains(where: { $0.note == hit.note }) {
+                    commands.append(.removeHit(track: track, step: UInt16(step), note: hit.note))
+                }
+                for (place, hit) in now.enumerated() where !patchable || place >= kept.count || kept[place] != hit {
+                    commands.append(.addHit(track: track, step: UInt16(step), hit: hit, live: false))
+                }
+            }
+        }
+        return commands.count <= maxCommands ? commands : nil
+    }
+}

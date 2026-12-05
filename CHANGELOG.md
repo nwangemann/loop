@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's editing, in LoopCore: edits that return a new `PlayPattern` (add, remove, clear, resize), `PlayPattern.commands(from:to:)` to bring the engine's copy up to date, and `PlayGrid.place` to find the step a tap belongs to.
+
 - Play mode's synth, in LoopCore: `SynthVoice` (band-limited oscillators, a filter that opens with each note, an ADSR envelope) and five `SynthPatch`es. A synth layer has six voices; the engine holds notes played by hand and times the sequenced ones.
 
 - Play mode's audio node, in LoopCore: `PlayRenderer` shares the engine between the audio thread, which never waits, and the main thread, which queues commands and reads a `PlayClock`. `sourceNode()` plays it through `AVAudioEngine`. A test holds its rendering speed.
