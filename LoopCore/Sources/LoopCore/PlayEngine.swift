@@ -1,0 +1,399 @@
+import Foundation
+
+/// A change to the play engine small enough to make while it plays. Commands are plain values,
+/// so the main thread can queue them for the audio thread.
+public enum PlayCommand: Sendable, Equatable {
+    /// A pad touched: sound now.
+    case noteOn(track: UInt8, note: UInt8, velocity: UInt8)
+    case noteOff(track: UInt8, note: UInt8)
+    /// Write a hit to the grid. `live` says the player has just been heard playing it, so the
+    /// sequencer must not sound it again if the step is about to come round.
+    case addHit(track: UInt8, step: UInt16, hit: Hit, live: Bool)
+    case removeHit(track: UInt8, step: UInt16, note: UInt8)
+    case clearTrack(UInt8)
+    case setTempo(Double)
+    case setSwing(Double)
+    /// Starting always starts from the top of the loop.
+    case setPlaying(Bool)
+    case setMetronome(Bool)
+    case setTrack(track: UInt8, patch: UInt8, octave: Int8, volume: Float, pan: Float, muted: Bool)
+    case allNotesOff
+}
+
+/// The play mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
+///
+/// It is a plain value with no audio framework in it, so tests render it to arrays. `apply` and
+/// `render` run on the audio thread and allocate nothing: every array is sized in `init` or
+/// `load`, which belong to the main thread. Steps fire on exact frames (`PlayTiming`), and the
+/// loop is the same samples every pass.
+public struct PlayEngine: Sendable {
+    private static let maxTracks = PlayPattern.maxTracks
+    private static let maxSteps = PlayPattern.maxSteps
+    private static let slots = PlayPattern.slotsPerStep
+    private static let pads = DrumKit.padCount
+    /// Frames mixed at a time; longer renders are done in pieces.
+    private static let chunk = 1024
+    /// Output below this passes unchanged; above it is bent to stay under 1.
+    private static let knee: Float = 0.7
+
+    public let sampleRate: Double
+    public private(set) var timing: PlayTiming
+    public private(set) var isPlaying = false
+    /// Frames into the loop of the next frame to render.
+    public private(set) var frame = 0
+    /// Times the loop has wrapped since it last started.
+    public private(set) var loopCount = 0
+    public private(set) var metronomeOn = false
+
+    private var tempo: Double
+    private var meter: Meter
+    private var bars: Int
+    private var swing: Double
+    /// The next step the sequencer will fire; `timing.stepCount` once the last has fired.
+    private var nextStep = 0
+
+    private var trackCount = 0
+    private var lenses: [Lens]
+    private var kits: [Int]
+    private var octaves: [Int]
+    private var muted: [Bool]
+    private var leftGains: [Float]
+    private var rightGains: [Float]
+
+    /// Hits by track, step and slot; `counts` says how many slots of a step are in use.
+    private var hits: [Hit]
+    private var counts: [UInt8]
+    /// Slots the sequencer passes over once, then clears (see `PlayCommand.addHit`).
+    private var skips: [Bool]
+
+    /// Eight drum voices for each track, used by the tracks whose lens is drums.
+    private var drums: [DrumVoice]
+    private var barClick: DrumVoice
+    private var beatClick: DrumVoice
+    private var scratch: [Float]
+
+    public init(pattern: PlayPattern = PlayPattern(), sampleRate: Double = PlayTiming.sampleRate) {
+        self.sampleRate = sampleRate
+        tempo = pattern.tempo
+        meter = pattern.meter
+        bars = pattern.bars
+        swing = pattern.swing
+        timing = PlayTiming(tempo: tempo, meter: meter, bars: bars, swing: swing, sampleRate: sampleRate)
+        lenses = [Lens](repeating: .drums, count: Self.maxTracks)
+        kits = [Int](repeating: -1, count: Self.maxTracks)
+        octaves = [Int](repeating: 4, count: Self.maxTracks)
+        muted = [Bool](repeating: false, count: Self.maxTracks)
+        leftGains = [Float](repeating: 0, count: Self.maxTracks)
+        rightGains = [Float](repeating: 0, count: Self.maxTracks)
+        hits = [Hit](repeating: Hit(note: 0), count: Self.maxTracks * Self.maxSteps * Self.slots)
+        counts = [UInt8](repeating: 0, count: Self.maxTracks * Self.maxSteps)
+        skips = [Bool](repeating: false, count: Self.maxTracks * Self.maxSteps * Self.slots)
+        drums = (0..<Self.maxTracks * Self.pads).map {
+            DrumVoice(patch: DrumKit.classic.pads[$0 % Self.pads], pad: $0 % Self.pads, sampleRate: sampleRate)
+        }
+        let click = { (hertz: Double) in
+            DrumVoice(
+                patch: DrumPatch(
+                    name: "Click", tone: .sine, startHz: hertz, endHz: hertz, toneDecay: 0.02, toneLevel: 1, level: 0.5),
+                sampleRate: sampleRate)
+        }
+        barClick = click(1600)
+        beatClick = click(1000)
+        scratch = [Float](repeating: 0, count: Self.chunk)
+        load(pattern)
+    }
+
+    // MARK: Loading (main thread)
+
+    /// Replace the whole pattern. For changes of structure (another pattern, a new length or
+    /// meter); it may allocate, so it is not for the audio thread. A playing loop keeps its
+    /// place, counted in steps.
+    public mutating func load(_ pattern: PlayPattern) {
+        let oldFramesPerStep = timing.framesPerStep
+        tempo = pattern.tempo
+        meter = pattern.meter
+        bars = pattern.bars
+        swing = pattern.swing
+        timing = PlayTiming(tempo: tempo, meter: meter, bars: bars, swing: swing, sampleRate: sampleRate)
+        frame = Int(Double(frame) / oldFramesPerStep * timing.framesPerStep) % max(1, timing.loopFrames)
+        nextStep = firstStep(from: frame)
+
+        trackCount = min(pattern.tracks.count, Self.maxTracks)
+        for index in counts.indices { counts[index] = 0 }
+        for index in skips.indices { skips[index] = false }
+        for track in 0..<trackCount {
+            let source = pattern.tracks[track]
+            lenses[track] = source.lens
+            octaves[track] = source.octave
+            muted[track] = source.muted
+            setGains(track, volume: source.volume, pan: source.pan)
+            if source.lens == .drums {
+                let kit = min(max(source.patch, 0), DrumKit.all.count - 1)
+                if kits[track] != kit {
+                    kits[track] = kit
+                    for pad in 0..<Self.pads {
+                        drums[track * Self.pads + pad] = DrumVoice(
+                            patch: DrumKit.all[kit].pads[pad], pad: pad, sampleRate: sampleRate)
+                    }
+                }
+            }
+            for (step, stepHits) in source.steps.prefix(min(timing.stepCount, Self.maxSteps)).enumerated() {
+                for hit in stepHits.prefix(Self.slots) { store(hit, track: track, step: step) }
+            }
+        }
+    }
+
+    /// The hits the engine holds for one step. For tests and checks, not the audio thread.
+    public func hits(track: Int, step: Int) -> [Hit] {
+        guard track < trackCount, step < timing.stepCount else { return [] }
+        let base = slot(track, step)
+        return Array(hits[base..<base + Int(counts[track * Self.maxSteps + step])])
+    }
+
+    // MARK: Commands (audio thread)
+
+    public mutating func apply(_ command: PlayCommand) {
+        switch command {
+        case let .noteOn(track, note, velocity):
+            guard Int(track) < trackCount else { return }
+            sound(track: Int(track), note: note, velocity: velocity)
+        case .noteOff:
+            // Drums ring out by themselves.
+            break
+        case let .addHit(track, step, hit, live):
+            let track = Int(track), step = Int(step)
+            guard track < trackCount, step < timing.stepCount else { return }
+            let index = store(hit, track: track, step: step)
+            skips[index] = live && isAboutToFire(step)
+        case let .removeHit(track, step, note):
+            remove(note: note, track: Int(track), step: Int(step))
+        case let .clearTrack(track):
+            guard Int(track) < trackCount else { return }
+            let first = Int(track) * Self.maxSteps
+            for index in first..<first + Self.maxSteps { counts[index] = 0 }
+            for index in first * Self.slots..<(first + Self.maxSteps) * Self.slots { skips[index] = false }
+        case let .setTempo(value):
+            tempo = min(max(value, PlayPattern.tempoRange.lowerBound), PlayPattern.tempoRange.upperBound)
+            retime()
+        case let .setSwing(value):
+            swing = min(max(value, PlayPattern.swingRange.lowerBound), PlayPattern.swingRange.upperBound)
+            retime()
+        case let .setPlaying(playing):
+            guard playing != isPlaying else { return }
+            isPlaying = playing
+            frame = 0
+            nextStep = 0
+            loopCount = 0
+            // A skip is a promise about the pass under way; stopping ends that pass. Starting
+            // keeps them: the tap that starts the loop marks step 0 before it.
+            if !playing { for index in skips.indices { skips[index] = false } }
+        case let .setMetronome(on):
+            metronomeOn = on
+        case let .setTrack(track, _, octave, volume, pan, isMuted):
+            // A new kit needs new voices, which `load` builds: the patch is not changed here.
+            let track = Int(track)
+            guard track < trackCount else { return }
+            octaves[track] = Int(octave)
+            muted[track] = isMuted
+            setGains(track, volume: volume, pan: pan)
+        case .allNotesOff:
+            for index in drums.indices { drums[index].choke() }
+            barClick.choke()
+            beatClick.choke()
+        }
+    }
+
+    // MARK: Rendering (audio thread)
+
+    /// Fill both buffers (the same length) with the next frames.
+    public mutating func render(left: UnsafeMutableBufferPointer<Float>, right: UnsafeMutableBufferPointer<Float>) {
+        let frames = min(left.count, right.count)
+        for index in 0..<frames {
+            left[index] = 0
+            right[index] = 0
+        }
+        var done = 0
+        while done < frames {
+            var count = min(frames - done, Self.chunk)
+            if isPlaying {
+                if nextStep < timing.stepCount, timing.triggerFrame(nextStep) <= frame {
+                    fire(nextStep)
+                    nextStep += 1
+                    continue
+                }
+                let stop = nextStep < timing.stepCount ? timing.triggerFrame(nextStep) : timing.loopFrames
+                count = min(count, stop - frame)
+            }
+            mix(
+                left: UnsafeMutableBufferPointer(rebasing: left[done..<done + count]),
+                right: UnsafeMutableBufferPointer(rebasing: right[done..<done + count]))
+            done += count
+            if isPlaying {
+                frame += count
+                if frame >= timing.loopFrames {
+                    frame = 0
+                    nextStep = 0
+                    loopCount += 1
+                }
+            }
+        }
+        for index in 0..<frames {
+            left[index] = Self.ceiling(left[index])
+            right[index] = Self.ceiling(right[index])
+        }
+    }
+
+    /// Unchanged up to the knee, then bent so that nothing goes past 1.
+    static func ceiling(_ x: Float) -> Float {
+        let size = abs(x)
+        guard size > knee else { return x }
+        let bent = knee + (1 - knee) * tanh((size - knee) / (1 - knee))
+        return x < 0 ? -bent : bent
+    }
+
+    /// Add every sounding voice's next frames to the buffers.
+    private mutating func mix(left: UnsafeMutableBufferPointer<Float>, right: UnsafeMutableBufferPointer<Float>) {
+        let count = left.count
+        // The closure below works on the engine's voices, so the scratch buffer is moved out of
+        // the engine while it is borrowed (an empty array allocates nothing) and put back after.
+        var borrowed: [Float] = []
+        swap(&borrowed, &scratch)
+        defer { swap(&borrowed, &scratch) }
+        borrowed.withUnsafeMutableBufferPointer { scratch in
+            let bus = UnsafeMutableBufferPointer(rebasing: scratch[0..<count])
+            for track in 0..<trackCount where lenses[track] == .drums {
+                var sounding = false
+                for index in track * Self.pads..<(track + 1) * Self.pads where drums[index].isSounding {
+                    if !sounding {
+                        for frame in 0..<count { bus[frame] = 0 }
+                        sounding = true
+                    }
+                    drums[index].render(into: bus)
+                }
+                // A muted track's voices still run down, unheard, so unmuting never plays a tail.
+                guard sounding, !muted[track] else { continue }
+                let leftGain = leftGains[track], rightGain = rightGains[track]
+                for frame in 0..<count {
+                    left[frame] += bus[frame] * leftGain
+                    right[frame] += bus[frame] * rightGain
+                }
+            }
+            guard barClick.isSounding || beatClick.isSounding else { return }
+            for frame in 0..<count { bus[frame] = 0 }
+            barClick.render(into: bus)
+            beatClick.render(into: bus)
+            for frame in 0..<count {
+                left[frame] += bus[frame]
+                right[frame] += bus[frame]
+            }
+        }
+    }
+
+    /// Sound everything on `step`: its hits on every track that is not muted, and the click.
+    private mutating func fire(_ step: Int) {
+        for track in 0..<trackCount {
+            let base = slot(track, step)
+            for index in base..<base + Int(counts[track * Self.maxSteps + step]) {
+                if skips[index] {
+                    skips[index] = false
+                } else if !muted[track] {
+                    sound(track: track, note: hits[index].note, velocity: hits[index].velocity)
+                }
+            }
+        }
+        if metronomeOn, step.isMultiple(of: meter.stepsPerBeat) {
+            if step.isMultiple(of: meter.stepsPerBar) {
+                barClick.trigger(velocity: 127)
+            } else {
+                beatClick.trigger(velocity: 100)
+            }
+        }
+    }
+
+    private mutating func sound(track: Int, note: UInt8, velocity: UInt8) {
+        guard lenses[track] == .drums, Int(note) < Self.pads else { return }
+        let first = track * Self.pads
+        let group = drums[first + Int(note)].patch.choke
+        if group != 0 {
+            for index in first..<first + Self.pads where index != first + Int(note) && drums[index].patch.choke == group {
+                drums[index].choke()
+            }
+        }
+        drums[first + Int(note)].trigger(velocity: velocity)
+    }
+
+    // MARK: The grid
+
+    private func slot(_ track: Int, _ step: Int) -> Int {
+        (track * Self.maxSteps + step) * Self.slots
+    }
+
+    /// Put a hit on a step: in place of one with the same note, else in a free slot, else in
+    /// place of the step's oldest. Returns where it went.
+    @discardableResult
+    private mutating func store(_ hit: Hit, track: Int, step: Int) -> Int {
+        let base = slot(track, step)
+        let count = Int(counts[track * Self.maxSteps + step])
+        for index in base..<base + count where hits[index].note == hit.note {
+            hits[index] = hit
+            return index
+        }
+        if count < Self.slots {
+            hits[base + count] = hit
+            skips[base + count] = false
+            counts[track * Self.maxSteps + step] = UInt8(count + 1)
+            return base + count
+        }
+        for index in base..<base + count - 1 {
+            hits[index] = hits[index + 1]
+            skips[index] = skips[index + 1]
+        }
+        hits[base + count - 1] = hit
+        skips[base + count - 1] = false
+        return base + count - 1
+    }
+
+    private mutating func remove(note: UInt8, track: Int, step: Int) {
+        guard track < trackCount, step < timing.stepCount else { return }
+        let base = slot(track, step)
+        let count = Int(counts[track * Self.maxSteps + step])
+        guard let found = (base..<base + count).first(where: { hits[$0].note == note }) else { return }
+        for index in found..<base + count - 1 {
+            hits[index] = hits[index + 1]
+            skips[index] = skips[index + 1]
+        }
+        skips[base + count - 1] = false
+        counts[track * Self.maxSteps + step] = UInt8(count - 1)
+    }
+
+    /// Whether the sequencer will reach `step` within the length of one step from now: the
+    /// case in which a hit just played by hand would be heard a second time.
+    private func isAboutToFire(_ step: Int) -> Bool {
+        let trigger = timing.triggerFrame(step)
+        // On its very frame, the step has fired already if the sequencer has moved past it.
+        if trigger == frame, step < nextStep, isPlaying { return false }
+        var ahead = trigger - frame
+        if ahead < 0 { ahead += timing.loopFrames }
+        return Double(ahead) < timing.framesPerStep
+    }
+
+    // MARK: Time
+
+    /// Take up a new tempo or swing, keeping the place in the loop counted in steps. The next
+    /// step to fire stays the same: if its frame is now behind, it fires at once.
+    private mutating func retime() {
+        let old = timing.framesPerStep
+        timing = PlayTiming(tempo: tempo, meter: meter, bars: bars, swing: swing, sampleRate: sampleRate)
+        frame = min(Int(Double(frame) / old * timing.framesPerStep), timing.loopFrames - 1)
+    }
+
+    private func firstStep(from frame: Int) -> Int {
+        (0..<timing.stepCount).first { timing.triggerFrame($0) >= frame } ?? timing.stepCount
+    }
+
+    private mutating func setGains(_ track: Int, volume: Float, pan: Float) {
+        let angle = (min(max(pan, -1), 1) + 1) * .pi / 4
+        leftGains[track] = volume * cos(angle)
+        rightGains[track] = volume * sin(angle)
+    }
+}

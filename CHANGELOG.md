@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's sequencer, in LoopCore: `PlayEngine` fires a pattern's hits on their exact frames, repeats the loop sample for sample, takes live changes as `PlayCommand`s, and keeps a hand-played hit from sounding twice.
+
 - Play mode's drum sounds, in LoopCore: `DrumVoice` synthesizes each drum from a tone and filtered noise, and the Classic `DrumKit` is eight patches for it (kick, snare, two hats, clap, two toms, cowbell). No sound files.
 
 - First piece of a play mode (a loop made by playing pads): `PlayPattern` and `PlayTiming` in LoopCore, the pattern as a value and its steps placed on whole frames. Nothing in the app uses them yet.

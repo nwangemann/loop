@@ -61,13 +61,21 @@ A recording cannot survive a break because the capture buffer assumes gapless ch
 
 ## Play mode (being built)
 
-A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model and its drum sounds exist, in `LoopCore`, and no screen uses them.
+A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model, its drum sounds and its sequencer exist, in `LoopCore`, and no screen uses them.
 
 `PlayPattern` is the loop as a value: tempo, `Meter`, bars, swing, and up to four layers (`Track`), each a grid of steps holding up to six `Hit`s. A `Meter` is beats in a bar and grid steps in a beat, and the tempo counts the beat: 4/4 is four beats of four steps, 6/8 two beats of six (the dotted quarter), 7/8 seven beats of two. A pattern holds at most 256 steps.
 
 `PlayTiming` places the steps on whole frames at 48 kHz. Each step's frame is worked out from the start of the loop (`triggerFrame`), not from the step before, so rounding never accumulates and the loop is the same number of frames every pass. Swing delays the odd steps by up to 0.4 of a step, and applies only when a beat has an even number of steps.
 
 **Drums.** There are no sound files. `DrumVoice` makes every drum from two parts: a tone (a sine or triangle whose pitch can fall, or a stack of square waves for metal) and noise through a `PlayFilter` (a two-pole state-variable filter), each with its own decay, summed into a soft clipper. A `DrumPatch` is the numbers for one sound and a `DrumKit` is eight of them, so a new kit is a table, not code. A voice allocates nothing while it renders, and a hit always starts from the same state (phases at zero, the same noise), so the same hit gives the same samples whatever the block size: the tests compare renders exactly. A voice stops itself once its envelopes fall below 0.0005. Pads can share a choke group (the closed hat cuts the open one), which fades the cut voice over about 2 ms. The numbers in the Classic kit are a first pass and have not been tuned by ear.
+
+**The engine.** `PlayEngine` is the sequencer and the voices it fires, as one plain value with no audio framework in it: `render(left:right:)` fills two buffers, and the tests render it to arrays. It keeps a whole-frame position in the loop and the next step to fire. A render is cut at every step's frame, so a hit starts on its exact frame whatever the block size, and every pass of the loop after the first is the same samples. A new tempo or swing keeps the place counted in steps and never fires a step twice.
+
+Small changes arrive as `PlayCommand` values (a pad touched, a hit added or removed, tempo, swing, start and stop, the metronome, a layer's volume, pan and mute), which `apply` takes without allocating; a whole new pattern goes through `load`, which may allocate and so belongs to the main thread. Each step of each layer holds up to six hits; a seventh replaces the oldest, and a hit with a note already on the step replaces that one.
+
+A hit the player has just played by hand is added as `live`. If its step is less than one step ahead of the sequencer, the engine passes over it once, so a tap slightly early is not heard again a few milliseconds later; a tap slightly late simply waits for the next pass. The tap that starts a stopped loop is written to step 0 the same way and heard once. Stopping returns to the top of the loop.
+
+Layers are mixed with constant-power pan. The sum is unchanged up to 0.7 and bent above it so the output stays within ±1. A muted layer's voices run down unheard. The metronome is a click on each beat, higher on the bar line.
 
 ## Shared analysis
 
