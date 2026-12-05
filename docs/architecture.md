@@ -5,7 +5,7 @@
 - `Loop/`: the app. `RecorderView` is the one screen, with `LoopRing` (the loop drawn as a circle of chords with a playhead) as its main button, `AnalysisPanel` (key, tempo, chord row and the reading controls) below it, and `ChordSheet` (what one chord is doing, with its teaching card) opened from the chord row; `RecorderModel` holds its state (idle, recording, looping), the audio and saving, and hands each loop to `LoopReading` (in LoopCore) to read; `LoopEngine` owns the audio session and engine; `LoopLibrary` and `SavedLoop` keep saved loops, listed by `LoopsList`.
 - `LoopUITests/`: UI tests that drive the app in the simulator with the demo input (see below).
 - `LoopCore/`: a Swift package with everything that is not UI. It builds and tests on the Mac.
-- `scripts/`: `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs), `make-icon.swift` (draws the 1024-point app icon with Core Graphics: `swift scripts/make-icon.swift Loop/Assets.xcassets/AppIcon.appiconset/icon-1024.png`).
+- `scripts/`: `audition.sh` (writes the play mode's sounds as WAV files, see Play mode), `check.sh` (core tests, and a simulator build of the app and its UI tests), `ui-test.sh` (runs the UI tests in the simulator), `build-core.sh` (bundles soundscape's analysis into `loopcore.js` and writes the parity fixtures), `core-entry.ts` and `make-fixtures.ts` (what it runs), `make-icon.swift` (draws the 1024-point app icon with Core Graphics: `swift scripts/make-icon.swift Loop/Assets.xcassets/AppIcon.appiconset/icon-1024.png`).
 
 ## Appearance and text size
 
@@ -61,7 +61,7 @@ A recording cannot survive a break because the capture buffer assumes gapless ch
 
 ## Play mode (being built)
 
-A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far its data model and editing, its drum and synth sounds, its sequencer and the node that plays it exist, in `LoopCore`, and no screen uses them.
+A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. So far everything but the screen exists, in `LoopCore`: the data model and editing, the drum and synth sounds, the sequencer, the node that plays it, and the bounce to audio. The app does not use any of it yet.
 
 `PlayPattern` is the loop as a value: tempo, `Meter`, bars, swing, and up to four layers (`Track`), each a grid of steps holding up to six `Hit`s. A `Meter` is beats in a bar and grid steps in a beat, and the tempo counts the beat: 4/4 is four beats of four steps, 6/8 two beats of six (the dotted quarter), 7/8 seven beats of two. A pattern holds at most 256 steps.
 
@@ -90,6 +90,10 @@ Layers are mixed with constant-power pan. The sum is unchanged up to 0.7 and ben
 `PlayClock` is where the engine was at the first frame of its latest render, with that frame's host time. `heardFrame(at:outputLatency:)` gives the frame leaving the speaker at a given moment, wrapped into the loop: the ring's playhead and the step a tap belongs to both come from it, so the engine sends nothing back.
 
 `sourceNode()` wraps the renderer in an `AVAudioSourceNode` (two channels at 48 kHz; the audio engine converts for other hardware). A test plays it through an `AVAudioEngine` rendering offline and gets the engine's own samples.
+
+**Bounce.** `PlayBounce.render` gives a pattern as one loop of mono audio, exactly the loop's length in frames. It plays the loop twice and keeps the second pass, so a sound that rings past the end is there at the start and the audio repeats without a gap, as the pattern does. That audio is what the rest of the app already works on: a test bounces four bars of C, G, Am, F made from drums, bass and keys, and the analysis reads 100 BPM, C major and those four chords.
+
+**Listening without the app.** `scripts/audition.sh` runs the package's `Audition` tool, which writes WAV files to `build/audition/`: each drum pad at three loudnesses, the kit in order, each synth patch (single notes, then a chord) and a short demo loop. It is for tuning the patch tables by ear.
 
 **Speed.** Ten seconds of four busy drum layers, about twenty voices sounding throughout, render in about 0.13 s in an optimised build and 0.8 s in an unoptimised one; busy drums with eighteen synth voices take 0.10 s and 0.5 s (Apple M1 Pro; a phone has not been timed). Tests hold both to 1 s and 3 s. The unoptimised figure matters because debug builds of the app are unoptimised; it is why the voices' inner loops are written over raw pointers and the mixing uses Accelerate.
 

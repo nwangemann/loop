@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's bounce, in LoopCore: `PlayBounce.render` gives a pattern as one seamless loop of audio, which the analysis reads (a test checks tempo, key and chords). `scripts/audition.sh` writes every drum, every synth patch and a demo loop as WAV files to listen to.
+
 - Play mode's editing, in LoopCore: edits that return a new `PlayPattern` (add, remove, clear, resize), `PlayPattern.commands(from:to:)` to bring the engine's copy up to date, and `PlayGrid.place` to find the step a tap belongs to.
 
 - Play mode's synth, in LoopCore: `SynthVoice` (band-limited oscillators, a filter that opens with each note, an ADSR envelope) and five `SynthPatch`es. A synth layer has six voices; the engine holds notes played by hand and times the sequenced ones.
