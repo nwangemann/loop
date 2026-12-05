@@ -39,6 +39,8 @@ final class PlayModel: AudioBreaksDelegate {
     private(set) var eraseHeld = false
     /// Erase was tapped: the next tap on a pad erases it, and the next on Erase empties the layer.
     private(set) var eraseArmed = false
+    /// Each layer's note repeat. A way of playing, not part of the pattern: it is not saved.
+    private(set) var arps = [Arp](repeating: Arp(), count: PlayPattern.maxTracks)
     /// The patterns to go back to.
     private var history = PlayHistory()
 
@@ -48,6 +50,8 @@ final class PlayModel: AudioBreaksDelegate {
         var note: UInt8
         var step: Int
         var since: Double
+        /// Held for the layer's repeat, which plays it; nothing was written at the touch.
+        var isRepeat = false
     }
 
     @ObservationIgnored private var held: [Int: Held] = [:]
@@ -56,6 +60,10 @@ final class PlayModel: AudioBreaksDelegate {
     @ObservationIgnored private var wasArmed = false
     @ObservationIgnored private var disarming: Task<Void, Never>?
     @ObservationIgnored private var autosave: Task<Void, Never>?
+    /// Collects the notes the repeats play while there may be any.
+    @ObservationIgnored private var collector: Task<Void, Never>?
+    /// Counts the holds a repeat has played, so that one undo takes back one hold.
+    @ObservationIgnored private var repeatRun = 0
     /// How deep the history was just after a pattern was opened or a new one started. An undo
     /// that goes below it brings back the pattern from before, which is not the saved one.
     @ObservationIgnored private var replacedAt: Int?
@@ -170,6 +178,8 @@ final class PlayModel: AudioBreaksDelegate {
             renderer.load(new)
         }
         pattern = new
+        // A layer that is gone takes its repeat with it, as it does in the engine.
+        for track in new.tracks.count..<arps.count where arps[track] != Arp() { arps[track] = Arp() }
         patternChanged()
     }
 
@@ -370,6 +380,57 @@ final class PlayModel: AudioBreaksDelegate {
 
     func toggleRecording() { isRecording.toggle() }
 
+    // MARK: Repeat
+
+    /// The selected layer's note repeat.
+    var arp: Arp { arps[selectedTrack] }
+
+    /// Change the selected layer's repeat. Notes under a finger are let go: they would mean
+    /// something else.
+    func setArp(_ new: Arp) {
+        guard new != arp else { return }
+        releaseHeld()
+        arps[selectedTrack] = new
+        renderer.send(.setArp(track: UInt8(selectedTrack), arp: new))
+        collectWhileRepeating()
+    }
+
+    func toggleRepeat() {
+        var new = arp
+        new.isOn.toggle()
+        setArp(new)
+    }
+
+    /// A repeat may be playing: the loop is going round and some layer's repeat is on.
+    private var mayRepeat: Bool { isPlaying && isRunning && arps.contains { $0.isOn } }
+
+    /// Keep collecting what the repeats play for as long as there may be any. The engine plays
+    /// them on its own thread; this asks a few times a step, which is soon enough for the pads
+    /// and the ring to show them.
+    private func collectWhileRepeating() {
+        guard collector == nil, mayRepeat else { return }
+        // Anything left from before the loop last stopped belongs to no hold of now.
+        _ = renderer.takeGenerated()
+        collector = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.mayRepeat else { break }
+                self.collectRepeats()
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            self?.collector = nil
+        }
+    }
+
+    /// Write the notes the repeats have played into the loop, if the player is recording. They
+    /// sounded already, and their steps have passed, so the engine plays them from the next pass.
+    private func collectRepeats() {
+        let played = renderer.takeGenerated()
+        guard isRecording, !played.isEmpty else { return }
+        var new = pattern
+        for note in played { new = new.adding(note.hit, track: Int(note.track), step: Int(note.step)) }
+        apply(new, run: "repeat \(repeatRun)")
+    }
+
     /// Erasing: the next tap on a pad takes its hits out of the loop.
     var isErasing: Bool { eraseHeld || eraseArmed }
 
@@ -436,6 +497,7 @@ final class PlayModel: AudioBreaksDelegate {
         guard isRunning else { return }
         isPlaying.toggle()
         renderer.send(.setPlaying(isPlaying))
+        collectWhileRepeating()
     }
 
     /// A finger came down on a pad: sound it now and write it to the step nearest what the
@@ -452,6 +514,22 @@ final class PlayModel: AudioBreaksDelegate {
         let track = UInt8(selectedTrack)
         let velocity = UInt8(70 + (min(max(loudness, 0), 1) * 57).rounded())
         let hit = Hit(note: notes[pad], velocity: velocity)
+        if arp.isOn {
+            // The engine holds the note and plays it on the steps of the repeat, which needs the
+            // loop going round: a stopped loop starts, whether or not Record is on.
+            if !held.values.contains(where: \.isRepeat) { repeatRun += 1 }
+            held[pad] = Held(track: selectedTrack, note: hit.note, step: -1, since: audio.now(), isRepeat: true)
+            if !isPlaying {
+                _ = renderer.takeGenerated()
+                isPlaying = true
+                renderer.send(.noteOn(track: track, note: hit.note, velocity: velocity))
+                renderer.send(.setPlaying(true))
+            } else {
+                renderer.send(.noteOn(track: track, note: hit.note, velocity: velocity))
+            }
+            collectWhileRepeating()
+            return
+        }
         renderer.send(.noteOn(track: track, note: hit.note, velocity: velocity))
         guard isRecording else {
             // Sounded and nothing more: `padUp` lets a synth note go.

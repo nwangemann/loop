@@ -19,6 +19,9 @@ public enum PlayCommand: Sendable, Equatable {
     case setMetronome(Bool)
     case setTrack(track: UInt8, patch: UInt8, octave: Int8, volume: Float, pan: Float, muted: Bool)
     case allNotesOff
+    /// A layer's note repeat. While it is on, the layer's `noteOn` holds a note for the repeat
+    /// and does not sound it: the engine plays the held notes on the steps of its rate.
+    case setArp(track: UInt8, arp: Arp)
 }
 
 /// The play mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
@@ -80,6 +83,17 @@ public struct PlayEngine: Sendable {
     private var beatClick: DrumVoice
     private var scratch: [Float]
 
+    /// Each track's note repeat, the notes held for it, and the turns it has taken since the
+    /// first of them was pressed.
+    private var arps: [Arp]
+    private var held: [ArpHeld]
+    private var ticks: [Int]
+    /// The notes the repeats have played and nobody has collected yet.
+    private var generated: [PlayGenerated]
+    public private(set) var generatedCount = 0
+    /// Repeats the engine remembers until they are collected; later ones are not remembered.
+    public static let generatedCapacity = 64
+
     public init(pattern: PlayPattern = PlayPattern(), sampleRate: Double = PlayTiming.sampleRate) {
         self.sampleRate = sampleRate
         tempo = pattern.tempo
@@ -112,6 +126,11 @@ public struct PlayEngine: Sendable {
         barClick = click(1600)
         beatClick = click(1000)
         scratch = [Float](repeating: 0, count: Self.chunk)
+        arps = [Arp](repeating: Arp(), count: Self.maxTracks)
+        held = [ArpHeld](repeating: ArpHeld(), count: Self.maxTracks)
+        ticks = [Int](repeating: 0, count: Self.maxTracks)
+        generated = [PlayGenerated](
+            repeating: PlayGenerated(track: 0, step: 0, hit: Hit(note: 0)), count: Self.generatedCapacity)
         load(pattern)
     }
 
@@ -131,6 +150,11 @@ public struct PlayEngine: Sendable {
         nextStep = firstStep(from: frame)
 
         trackCount = min(pattern.tracks.count, Self.maxTracks)
+        // A layer that is gone takes its repeat with it; one added later starts without.
+        for track in trackCount..<Self.maxTracks {
+            arps[track] = Arp()
+            held[track] = ArpHeld()
+        }
         for index in counts.indices { counts[index] = 0 }
         for index in skips.indices { skips[index] = false }
         for track in 0..<trackCount {
@@ -164,6 +188,17 @@ public struct PlayEngine: Sendable {
         }
     }
 
+    /// The repeats played since the last call, oldest first. It allocates: for the main thread
+    /// and tests. The audio thread reads them with `generated(_:)` and `forgetGenerated()`.
+    public mutating func takeGenerated() -> [PlayGenerated] {
+        defer { generatedCount = 0 }
+        return Array(generated[0..<generatedCount])
+    }
+
+    public func generated(_ index: Int) -> PlayGenerated { generated[index] }
+
+    public mutating func forgetGenerated() { generatedCount = 0 }
+
     /// The hits the engine holds for one step. For tests and checks, not the audio thread.
     public func hits(track: Int, step: Int) -> [Hit] {
         guard track < trackCount, step < timing.stepCount else { return [] }
@@ -176,12 +211,21 @@ public struct PlayEngine: Sendable {
     public mutating func apply(_ command: PlayCommand) {
         switch command {
         case let .noteOn(track, note, velocity):
-            guard Int(track) < trackCount else { return }
-            sound(track: Int(track), note: note, velocity: velocity, gateFrames: nil)
-        case let .noteOff(track, note):
-            // Drums ring out by themselves; a synth note held by hand is let go.
             let track = Int(track)
-            guard track < trackCount, lenses[track] == .synth else { return }
+            guard track < trackCount else { return }
+            if arps[track].isOn {
+                // Held for the repeat, which sounds it on its next step.
+                if held[track].count == 0 { ticks[track] = 0 }
+                held[track].press(note: note, velocity: velocity)
+            } else {
+                sound(track: track, note: note, velocity: velocity, gateFrames: nil)
+            }
+        case let .noteOff(track, note):
+            let track = Int(track)
+            guard track < trackCount else { return }
+            if arps[track].isOn { held[track].release(note: note) }
+            // Drums ring out by themselves; a synth note held by hand is let go.
+            guard lenses[track] == .synth else { return }
             for index in track * Self.voices..<(track + 1) * Self.voices
             where synths[index].isHeld && synths[index].note == note {
                 synths[index].release()
@@ -212,7 +256,10 @@ public struct PlayEngine: Sendable {
             loopCount = 0
             // A skip is a promise about the pass under way; stopping ends that pass. Starting
             // keeps them: the tap that starts the loop marks step 0 before it.
-            if !playing { for index in skips.indices { skips[index] = false } }
+            if !playing {
+                for index in skips.indices { skips[index] = false }
+                for track in 0..<Self.maxTracks { held[track] = ArpHeld() }
+            }
         case let .setMetronome(on):
             metronomeOn = on
         case let .setTrack(track, _, octave, volume, pan, isMuted):
@@ -227,6 +274,12 @@ public struct PlayEngine: Sendable {
             for index in synths.indices { synths[index].choke() }
             barClick.choke()
             beatClick.choke()
+            for track in 0..<Self.maxTracks { held[track] = ArpHeld() }
+        case let .setArp(track, arp):
+            let track = Int(track)
+            guard track < Self.maxTracks else { return }
+            arps[track] = Arp(isOn: arp.isOn, rate: arp.rate, mode: arp.mode, octaves: arp.octaves)
+            if !arp.isOn { held[track] = ArpHeld() }
         }
     }
 
@@ -350,6 +403,9 @@ public struct PlayEngine: Sendable {
                     sound(track: track, note: hits[index].note, velocity: hits[index].velocity, gateFrames: Int(gate))
                 }
             }
+            if arps[track].isOn, held[track].count > 0, step.isMultiple(of: arps[track].rate) {
+                repeatNotes(track: track, step: step)
+            }
         }
         if metronomeOn, step.isMultiple(of: meter.stepsPerBeat) {
             if step.isMultiple(of: meter.stepsPerBar) {
@@ -358,6 +414,34 @@ public struct PlayEngine: Sendable {
                 beatClick.trigger(velocity: 100)
             }
         }
+    }
+
+    /// One turn of a track's repeat, on `step`: a drum layer plays every held pad, a synth layer
+    /// the next note of its arpeggio, held until just short of the next turn.
+    private mutating func repeatNotes(track: Int, step: Int) {
+        let arp = arps[track]
+        let notes = held[track]
+        let gate = Int((Double(arp.rate) - 0.1) * timing.framesPerStep)
+        if lenses[track] == .drums {
+            var index = 0
+            while index < notes.count {
+                play(Hit(note: notes.note(index), velocity: notes.velocity(index)), track: track, step: step, gate: gate)
+                index += 1
+            }
+        } else if let next = Arp.next(notes, tick: ticks[track], mode: arp.mode, octaves: arp.octaves) {
+            let length = UInt8(clamping: arp.rate)
+            play(Hit(note: next.note, velocity: next.velocity, length: length), track: track, step: step, gate: gate)
+        }
+        ticks[track] += 1
+        held[track].sounded()
+    }
+
+    /// Sound a repeated note and remember it for whoever is recording.
+    private mutating func play(_ hit: Hit, track: Int, step: Int, gate: Int) {
+        sound(track: track, note: hit.note, velocity: hit.velocity, gateFrames: gate)
+        guard generatedCount < Self.generatedCapacity else { return }
+        generated[generatedCount] = PlayGenerated(track: UInt8(track), step: UInt16(step), hit: hit)
+        generatedCount += 1
     }
 
     /// Start a note. `gateFrames` is how long the sequencer holds a synth note; nil is a note

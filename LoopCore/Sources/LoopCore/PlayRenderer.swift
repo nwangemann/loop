@@ -44,7 +44,18 @@ public final class PlayRenderer: Sendable {
         var count = 0
     }
 
+    /// Repeats the engine played, waiting for the main thread to collect them.
+    private struct Played {
+        var items = [PlayGenerated](
+            repeating: PlayGenerated(track: 0, step: 0, hit: Hit(note: 0)), count: PlayRenderer.playedCapacity)
+        var count = 0
+    }
+
+    /// Repeated notes kept until collected; with nobody collecting, later ones are dropped.
+    public static let playedCapacity = 256
+
     private let engine: Mutex<PlayEngine>
+    private let played = Mutex(Played())
     private let queue = Mutex(Queue())
     private let latest = Mutex(PlayClock())
 
@@ -76,6 +87,15 @@ public final class PlayRenderer: Sendable {
         latest.withLock { $0 }
     }
 
+    /// The notes the engine's repeats have played since the last call, oldest first.
+    public func takeGenerated() -> [PlayGenerated] {
+        played.withLock { played in
+            guard played.count > 0 else { return [] }
+            defer { played.count = 0 }
+            return Array(played.items[0..<played.count])
+        }
+    }
+
     // MARK: Audio thread
 
     /// Fill both buffers with the next frames, whose first leaves at `hostSeconds`.
@@ -96,6 +116,19 @@ public final class PlayRenderer: Sendable {
             clock.loopCount = engine.loopCount
             engine.render(left: left, right: right)
             latest.withLockIfAvailable { $0 = clock }
+            // Hand over the repeats just played. If the main thread is collecting at this very
+            // moment they wait in the engine for the next render.
+            if engine.generatedCount > 0 {
+                played.withLockIfAvailable { played in
+                    var index = 0
+                    while index < engine.generatedCount, played.count < Self.playedCapacity {
+                        played.items[played.count] = engine.generated(index)
+                        played.count += 1
+                        index += 1
+                    }
+                    engine.forgetGenerated()
+                }
+            }
             return true
         }
         if rendered == nil {

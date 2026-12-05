@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's Repeat, in the row above the pads: with it on, a held pad plays again and again on the grid (every sixteenth, eighth or quarter), and on a synth layer the held notes are played one at a time as an arpeggio (up, down, up and down, shuffled, or as played, over one to three octaves). A tap turns it on and off and a long press opens its settings; each layer has its own. With Record on the notes are written into the loop exactly as they sounded, and one undo takes back a whole hold.
+
 - Play mode is documented: a section and screenshots in the README, and [ADR 0005](docs/adr/0005-synthesized-play-engine.md) on why its sound is synthesized and its engine is our own.
 
 - "Read it in Listen" sends a play pattern to Listen as a loop, where it is named (key, chords, at the tempo it was made at) and can be saved and shared like a recorded one. Save, Patterns and Read it are in one menu in Play's settings row, which now fits a small phone.

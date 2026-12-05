@@ -460,6 +460,83 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(pad(0).value as? String, "1 hit")
     }
 
+    // MARK: Repeat
+
+    /// The number at the front of a pad's value: "5 hits" is 5, "No hits" is 0.
+    private func hits(_ pad: XCUIElement) -> Int {
+        Int((pad.value as? String ?? "").prefix { $0.isNumber }) ?? 0
+    }
+
+    /// With Repeat on, a held pad starts the loop and plays again and again into it, and one
+    /// undo takes the whole hold back.
+    func testAHeldPadRepeatsIntoTheLoop() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let repeats = element("repeat")
+        XCTAssertEqual(repeats.value as? String, "Off")
+        repeats.tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/8")
+
+        // A bar at 100 is 2.4 s and holds eight eighths: two seconds of holding plays most.
+        pad(0).press(forDuration: 2)
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertGreaterThanOrEqual(hits(pad(0)), 4, "held pad reads \(pad(0).value ?? "nothing")")
+        XCTAssertLessThanOrEqual(hits(pad(0)), 8)
+        expectTheLoopToMove()
+
+        app.buttons["undo"].tap()
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+
+        // Off again, a pad is one hit at the touch.
+        repeats.tap()
+        XCTAssertEqual(repeats.value as? String, "Off")
+        pad(1).tap()
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+    }
+
+    /// A long press on Repeat gives its rate, and on a synth layer the order and the octaves;
+    /// held notes are then played one at a time into the layer.
+    func testASynthLayerPlaysAnArpeggio() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let repeats = element("repeat")
+        repeats.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["1/4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Up and down"].exists, "a drum layer has no order")
+        app.buttons["1/16"].tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/16")
+
+        // Each layer has its own repeat: the new one's is off.
+        addLayer()
+        XCTAssertEqual(repeats.value as? String, "Off")
+        repeats.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Up and down"].waitForExistence(timeout: 5))
+        app.buttons["2 octaves"].tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/8")
+
+        pad(0).press(forDuration: 2)
+        expect(element("play-prompt"), toRead: Self.playing)
+        // Two octaves of one note: the pad's own note and the one an octave up, which is the
+        // last pad's. Both were written.
+        XCTAssertGreaterThanOrEqual(hits(pad(0)), 2, "held pad reads \(pad(0).value ?? "nothing")")
+        XCTAssertGreaterThanOrEqual(hits(pad(7)), 1, "top pad reads \(pad(7).value ?? "nothing")")
+
+        element("layer-0").tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/16")
+    }
+
+    /// With Record off a repeat sounds, the loop runs, and nothing is written.
+    func testARepeatWithRecordOffKeepsNothing() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        app.buttons["record"].tap()
+        element("repeat").tap()
+        pad(0).press(forDuration: 1.5)
+        XCTAssertEqual(app.buttons["play-transport"].label, "Stop")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+    }
+
     // MARK: Saving
 
     /// A saved pattern comes back, with every layer's hits, after the pads were emptied.

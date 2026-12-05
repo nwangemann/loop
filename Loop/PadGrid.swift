@@ -47,7 +47,7 @@ struct PadTools: View {
     let model: PlayModel
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Button("Record", systemImage: model.isRecording ? "record.circle.fill" : "record.circle") {
                 model.toggleRecording()
             }
@@ -61,6 +61,8 @@ struct PadTools: View {
                 .disabled(!model.canUndo)
                 .accessibilityIdentifier("undo")
 
+            RepeatMenu(model: model)
+
             Spacer(minLength: 0)
 
             if model.selectedIsSynth {
@@ -71,6 +73,12 @@ struct PadTools: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
         .lineLimit(1)
+    }
+
+    /// "Eb major" as "Eb", "Eb minor" as "Ebm".
+    private var shortKeyName: String {
+        let tonic = String(model.keyName.prefix { $0 != " " })
+        return model.pattern.mode == "minor" ? tonic + "m" : tonic
     }
 
     @ViewBuilder private var synth: some View {
@@ -84,9 +92,13 @@ struct PadTools: View {
                 }
             }
         } label: {
-            Text(model.keyName)
-                .minimumScaleFactor(0.8)
+            // The whole name where there is room; on a narrow phone "C" or "Ebm".
+            ViewThatFits(in: .horizontal) {
+                Text(model.keyName)
+                Text(shortKeyName)
+            }
         }
+        .accessibilityLabel(model.keyName)
         .accessibilityIdentifier("play-key")
 
         Button("Octave down", systemImage: "minus") { model.shiftOctave(by: -1) }
@@ -100,6 +112,50 @@ struct PadTools: View {
         Button("Octave up", systemImage: "plus") { model.shiftOctave(by: 1) }
             .disabled(octave >= PlayPattern.octaveRange.upperBound)
             .accessibilityIdentifier("octave-up")
+    }
+}
+
+/// Note repeat for the selected layer: a tap turns it on and off, and a long press opens its
+/// settings. On a drum layer held pads play again at the rate; on a synth layer the held notes
+/// are played one at a time, in the chosen order.
+private struct RepeatMenu: View {
+    let model: PlayModel
+
+    var body: some View {
+        let arp = model.arp
+        Menu {
+            Picker("Rate", selection: binding(\.rate)) {
+                ForEach(Arp.rates, id: \.self) { Text(Arp.rateName($0)).tag($0) }
+            }
+            if model.selectedIsSynth {
+                Picker("Order", selection: binding(\.mode)) {
+                    ForEach(Arp.Mode.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                Picker("Octaves", selection: binding(\.octaves)) {
+                    ForEach(Array(Arp.octaveRange), id: \.self) { Text($0 == 1 ? "1 octave" : "\($0) octaves").tag($0) }
+                }
+            }
+        } label: {
+            Label("Repeat", systemImage: "repeat")
+        } primaryAction: {
+            model.toggleRepeat()
+        }
+        .tint(arp.isOn ? .accentColor : .secondary)
+        .accessibilityIdentifier("repeat")
+        .accessibilityValue(arp.isOn ? "On, \(Arp.rateName(arp.rate))" : "Off")
+        .accessibilityHint("Hold a pad to play it again and again. Touch and hold for the rate")
+    }
+
+    /// One setting of the selected layer's repeat. Choosing a setting turns the repeat on.
+    private func binding<Value>(_ setting: WritableKeyPath<Arp, Value>) -> Binding<Value> {
+        Binding(
+            get: { model.arp[keyPath: setting] },
+            set: { value in
+                var arp = model.arp
+                arp[keyPath: setting] = value
+                arp.isOn = true
+                model.setArp(arp)
+            })
     }
 }
 
