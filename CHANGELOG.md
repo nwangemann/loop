@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's undo, erase and record, in a row above the pads. Undo goes back up to fifty edits, one at a time, while the loop plays. Erase held with a pad tapped clears that pad; tapped, it clears the next pad tapped, and tapped twice it empties the layer. With Record off the pads only sound.
+
 - Play mode's layers and synth pads: add up to three synth layers to the drums (a bass, keys, a lead), each with its own hits, mute, volume and sound (Pluck, Bass, Lead, Pad, Keys). A synth layer's pads are the eight notes of the loop's key from the layer's octave; choose any major or minor key, and move the octave from 1 to 6. A held pad writes a note as long as it was held.
 
 - Play mode's loop settings, in a row above the ring: tempo (60 to 200 BPM, by button or slider) and swing, length (1, 2, 4 or 8 bars; a longer loop repeats what was played), meter (4/4, 3/4, 6/8, 5/4, 7/8; changing it empties the loop, after asking) and a metronome. All change while the loop plays.

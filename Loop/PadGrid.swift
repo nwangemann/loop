@@ -41,45 +41,95 @@ struct PadGrid: View {
     }
 }
 
-/// What only a synth layer has, in a row above its pads: the key the pads are laid out in, and
-/// the octave they start from.
-struct SynthRow: View {
+/// The row above the pads: record, erase and undo, and for a synth layer the key its pads are
+/// laid out in and the octave they start from.
+struct PadTools: View {
     let model: PlayModel
 
     var body: some View {
-        let octave = model.pattern.tracks[model.selectedTrack].octave
         HStack(spacing: 8) {
-            Menu {
-                ForEach(["major", "minor"], id: \.self) { mode in
-                    Section(mode.capitalized) {
-                        ForEach(model.keyNames.filter { $0.mode == mode }) { key in
-                            Button(key.name) { model.setKey(key) }
-                        }
-                    }
-                }
-            } label: {
-                Text(model.keyName)
+            Button("Record", systemImage: model.isRecording ? "record.circle.fill" : "record.circle") {
+                model.toggleRecording()
             }
-            .accessibilityIdentifier("play-key")
+            .tint(model.isRecording ? .accentColor : .secondary)
+            .accessibilityIdentifier("record")
+            .accessibilityValue(model.isRecording ? "On" : "Off")
+
+            EraseButton(model: model)
+
+            Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
+                .disabled(!model.canUndo)
+                .accessibilityIdentifier("undo")
 
             Spacer(minLength: 0)
 
-            Button("Octave down", systemImage: "minus") { model.shiftOctave(by: -1) }
-                .labelStyle(.iconOnly)
-                .disabled(octave <= PlayPattern.octaveRange.lowerBound)
-                .accessibilityIdentifier("octave-down")
-            Text("Octave \(octave)")
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("octave-readout")
-            Button("Octave up", systemImage: "plus") { model.shiftOctave(by: 1) }
-                .labelStyle(.iconOnly)
-                .disabled(octave >= PlayPattern.octaveRange.upperBound)
-                .accessibilityIdentifier("octave-up")
+            if model.selectedIsSynth {
+                synth
+            }
         }
+        .labelStyle(.iconOnly)
         .buttonStyle(.bordered)
         .controlSize(.small)
         .lineLimit(1)
+    }
+
+    @ViewBuilder private var synth: some View {
+        let octave = model.pattern.tracks[model.selectedTrack].octave
+        Menu {
+            ForEach(["major", "minor"], id: \.self) { mode in
+                Section(mode.capitalized) {
+                    ForEach(model.keyNames.filter { $0.mode == mode }) { key in
+                        Button(key.name) { model.setKey(key) }
+                    }
+                }
+            }
+        } label: {
+            Text(model.keyName)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityIdentifier("play-key")
+
+        Button("Octave down", systemImage: "minus") { model.shiftOctave(by: -1) }
+            .disabled(octave <= PlayPattern.octaveRange.lowerBound)
+            .accessibilityIdentifier("octave-down")
+        Text("\(octave)")
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Octave \(octave)")
+            .accessibilityIdentifier("octave-readout")
+        Button("Octave up", systemImage: "plus") { model.shiftOctave(by: 1) }
+            .disabled(octave >= PlayPattern.octaveRange.upperBound)
+            .accessibilityIdentifier("octave-up")
+    }
+}
+
+/// Erase acts while a finger is on it, so it is a touch, not a button: held, each pad tapped
+/// loses its hits; tapped, it arms for the next pad, and tapped again it empties the layer.
+private struct EraseButton: View {
+    let model: PlayModel
+
+    var body: some View {
+        Image(systemName: "eraser.fill")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(model.isErasing ? Color.white : Color.accentColor)
+            .frame(width: 40, height: 28)
+            .background(model.isErasing ? Color.accentColor : Color.primary.opacity(0.1), in: Capsule())
+            .contentShape(Capsule())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in if !model.eraseHeld { model.eraseDown() } }
+                    .onEnded { _ in model.eraseUp() }
+            )
+            .accessibilityElement()
+            .accessibilityLabel("Erase")
+            .accessibilityValue(model.isErasing ? "On" : "Off")
+            .accessibilityHint("Then tap a pad to erase it, or Erase again to empty the layer")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                model.eraseDown()
+                model.eraseUp()
+            }
+            .accessibilityIdentifier("erase")
     }
 }
 

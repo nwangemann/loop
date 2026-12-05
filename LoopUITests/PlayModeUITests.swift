@@ -359,6 +359,107 @@ final class PlayModeUITests: XCTestCase {
         add.tap()
     }
 
+    // MARK: Undo, erase, record
+
+    private static let erasing = "Tap a pad to erase it, or Erase again to empty the layer"
+
+    /// Undo takes back hits one at a time, then a setting, then a layer.
+    func testUndoGoesBackAnEditAtATime() throws {
+        launch(in: "play")
+        let undo = app.buttons["undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 10))
+        XCTAssertFalse(undo.isEnabled)
+
+        pick("2 bars", from: "bars")
+        addLayer()
+        element("layer-0").tap()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        pad(1).tap()
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+
+        undo.tap()
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        undo.tap()
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        // The loop goes on round, empty.
+        expectTheLoopToMove()
+
+        XCTAssertTrue(element("layer-1").exists)
+        undo.tap()
+        XCTAssertFalse(element("layer-1").exists)
+        expect(element("bars"), toRead: "2 bars")
+        undo.tap()
+        expect(element("bars"), toRead: "1 bar")
+        XCTAssertFalse(undo.isEnabled)
+    }
+
+    /// Erase, then a pad: that pad's hits go and the others stay.
+    func testEraseThenAPadClearsThatPad() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        pad(1).tap()
+        XCTAssertEqual(element("erase").value as? String, "Off")
+
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: Self.erasing)
+        XCTAssertEqual(element("erase").value as? String, "On")
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+        XCTAssertEqual(element("erase").value as? String, "Off")
+
+        // The next tap plays again.
+        pad(0).tap()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
+    /// Erase twice empties the layer the pads belong to, and no other; undo brings it back.
+    func testEraseTwiceEmptiesTheLayer() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pad(0).tap()
+        pad(1).tap()
+        addLayer()
+        pad(2).tap()
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+
+        element("layer-0").tap()
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: Self.erasing)
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(element("layer-0").value as? String, "selected, no hits")
+        XCTAssertEqual(element("layer-1").value as? String, "1 hit")
+
+        app.buttons["undo"].tap()
+        XCTAssertEqual(element("layer-0").value as? String, "selected, 2 hits")
+    }
+
+    /// With record off the pads sound and the loop keeps nothing.
+    func testRecordOffKeepsNothing() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let record = app.buttons["record"]
+        XCTAssertEqual(record.value as? String, "On")
+        record.tap()
+        XCTAssertEqual(record.value as? String, "Off")
+        expect(element("play-prompt"), toRead: "Record is off. The pads sound and nothing is kept")
+
+        pad(0).tap()
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertEqual(app.buttons["play-transport"].label, "Play")
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+
+        record.tap()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
     /// Open a menu in the setup row and choose from it.
     private func pick(_ choice: String, from menu: String) {
         element(menu).tap()

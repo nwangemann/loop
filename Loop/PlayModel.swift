@@ -25,7 +25,16 @@ final class PlayModel: AudioBreaksDelegate {
     /// Every key the synth pads can be laid out in, and the scale of the pattern's own key.
     /// Both come from the analysis script; until it answers there are no synth layers to add.
     private(set) var keyNames: [KeyName] = []
-    private(set) var scale: PlayScale?
+    /// The scale of every key, by `KeyName.id`.
+    private var scales: [String: PlayScale] = [:]
+    /// Taps on the pads are written to the loop. Off, they only sound.
+    private(set) var isRecording = true
+    /// Erase is under a finger: a pad tapped now loses its hits.
+    private(set) var eraseHeld = false
+    /// Erase was tapped: the next tap on a pad erases it, and the next on Erase empties the layer.
+    private(set) var eraseArmed = false
+    /// The patterns to go back to.
+    private var history = PlayHistory()
 
     /// A pad under a finger: the note it sounded, and where that note was written.
     private struct Held {
@@ -36,6 +45,10 @@ final class PlayModel: AudioBreaksDelegate {
     }
 
     @ObservationIgnored private var held: [Int: Held] = [:]
+    /// A pad was erased while Erase was held, so lifting the finger arms nothing.
+    @ObservationIgnored private var erasedWhileHeld = false
+    @ObservationIgnored private var wasArmed = false
+    @ObservationIgnored private var disarming: Task<Void, Never>?
     @ObservationIgnored private var analyzer: LoopAnalyzer?
     @ObservationIgnored private let renderer: PlayRenderer
     @ObservationIgnored private let audio: PlayAudio
@@ -76,10 +89,11 @@ final class PlayModel: AudioBreaksDelegate {
         do {
             let analyzer = try LoopAnalyzer()
             let names = try await analyzer.keyNames()
-            let scale = try await analyzer.scale(tonic: pattern.tonic, mode: pattern.mode)
+            var scales: [String: PlayScale] = [:]
+            for name in names { scales[name.id] = try await analyzer.scale(tonic: name.tonic, mode: name.mode) }
             self.analyzer = analyzer
             keyNames = names
-            self.scale = scale
+            self.scales = scales
         } catch {
             // The drums need no theory; only the synth layers are lost.
             Log.analysis.fault("Play mode could not load its scales: \(error, privacy: .public)")
@@ -117,8 +131,16 @@ final class PlayModel: AudioBreaksDelegate {
 
     /// Take up an edited pattern: as commands when the engine can be brought to it while it
     /// plays, else by loading it whole (a new length or meter).
-    private func apply(_ new: PlayPattern) {
+    /// `run` names an edit that comes many at a time (a slider), so one undo takes back the lot;
+    /// `remembered: false` is for an edit that finishes the one before it.
+    private func apply(_ new: PlayPattern, run: String? = nil, remembered: Bool = true) {
         guard new != pattern else { return }
+        if remembered { history.remember(pattern, run: run) }
+        send(new)
+    }
+
+    /// Bring the engine to `new` and make it the pattern.
+    private func send(_ new: PlayPattern) {
         if let commands = PlayPattern.commands(from: pattern, to: new) {
             for command in commands { renderer.send(command) }
         } else {
@@ -127,9 +149,9 @@ final class PlayModel: AudioBreaksDelegate {
         pattern = new
     }
 
-    func setTempo(_ tempo: Double) { apply(pattern.withTempo(tempo.rounded())) }
+    func setTempo(_ tempo: Double) { apply(pattern.withTempo(tempo.rounded()), run: "tempo") }
 
-    func setSwing(_ swing: Double) { apply(pattern.withSwing(swing)) }
+    func setSwing(_ swing: Double) { apply(pattern.withSwing(swing), run: "swing") }
 
     /// Growing repeats the loop from its start; shrinking keeps the first bars.
     func setBars(_ bars: Int) { apply(pattern.resized(bars: bars)) }
@@ -153,6 +175,7 @@ final class PlayModel: AudioBreaksDelegate {
     func selectLayer(_ index: Int) {
         guard pattern.tracks.indices.contains(index), index != selectedTrack else { return }
         releaseHeld()
+        disarm()
         selectedTrack = index
     }
 
@@ -165,7 +188,9 @@ final class PlayModel: AudioBreaksDelegate {
 
     func setMuted(_ muted: Bool, layer: Int) { apply(pattern.settingTrack(layer) { $0.muted = muted }) }
 
-    func setVolume(_ volume: Double, layer: Int) { apply(pattern.settingTrack(layer) { $0.volume = Float(volume) }) }
+    func setVolume(_ volume: Double, layer: Int) {
+        apply(pattern.settingTrack(layer) { $0.volume = Float(volume) }, run: "volume \(layer)")
+    }
 
     /// Another sound for a synth layer. The engine builds new voices, so notes ringing stop.
     func setPatch(_ patch: Int, layer: Int) {
@@ -181,14 +206,13 @@ final class PlayModel: AudioBreaksDelegate {
 
     /// Lay the synth pads out in another key. The notes in the loop stay.
     func setKey(_ key: KeyName) {
-        guard let analyzer, key.tonic != pattern.tonic || key.mode != pattern.mode else { return }
-        Task {
-            guard let scale = try? await analyzer.scale(tonic: key.tonic, mode: key.mode) else { return }
-            releaseHeld()
-            self.scale = scale
-            apply(pattern.withKey(tonic: key.tonic, mode: key.mode))
-        }
+        guard scales[key.id] != nil else { return }
+        releaseHeld()
+        apply(pattern.withKey(tonic: key.tonic, mode: key.mode))
     }
+
+    /// The scale of the pattern's key, once the analysis script has given it.
+    var scale: PlayScale? { scales["\(pattern.tonic) \(pattern.mode)"] }
 
     /// The pattern's key by name, "Eb major".
     var keyName: String {
@@ -199,6 +223,55 @@ final class PlayModel: AudioBreaksDelegate {
     private func releaseHeld() {
         for (_, note) in held { renderer.send(.noteOff(track: UInt8(note.track), note: note.note)) }
         held = [:]
+    }
+
+    // MARK: Undo, erase, record
+
+    var canUndo: Bool { history.canUndo }
+
+    /// Go back one edit: a hit, a cleared pad, a setting, a layer.
+    func undo() {
+        guard let before = history.undo() else { return }
+        releaseHeld()
+        disarm()
+        send(before)
+        selectedTrack = min(selectedTrack, pattern.tracks.count - 1)
+    }
+
+    func toggleRecording() { isRecording.toggle() }
+
+    /// Erasing: the next tap on a pad takes its hits out of the loop.
+    var isErasing: Bool { eraseHeld || eraseArmed }
+
+    /// A finger came down on Erase. While it stays, tapped pads are erased.
+    func eraseDown() {
+        wasArmed = eraseArmed
+        disarm()
+        eraseHeld = true
+        erasedWhileHeld = false
+    }
+
+    /// The finger lifted. If it erased pads, that was all. Otherwise this was a tap: the first
+    /// arms Erase for a few seconds, and a second while it is armed empties the layer.
+    func eraseUp() {
+        guard eraseHeld else { return }
+        eraseHeld = false
+        if erasedWhileHeld { return }
+        if wasArmed {
+            apply(pattern.clearing(track: selectedTrack))
+            return
+        }
+        eraseArmed = true
+        disarming = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { self?.eraseArmed = false }
+        }
+    }
+
+    private func disarm() {
+        disarming?.cancel()
+        disarming = nil
+        eraseArmed = false
     }
 
     // MARK: Pads
@@ -241,10 +314,20 @@ final class PlayModel: AudioBreaksDelegate {
     func padDown(_ pad: Int, loudness: Double = 0.8) {
         let notes = padNotes
         guard isRunning, notes.indices.contains(pad) else { return }
+        if isErasing {
+            apply(pattern.clearing(track: selectedTrack, note: notes[pad]))
+            if eraseHeld { erasedWhileHeld = true } else { disarm() }
+            return
+        }
         let track = UInt8(selectedTrack)
         let velocity = UInt8(70 + (min(max(loudness, 0), 1) * 57).rounded())
         let hit = Hit(note: notes[pad], velocity: velocity)
         renderer.send(.noteOn(track: track, note: hit.note, velocity: velocity))
+        guard isRecording else {
+            // Sounded and nothing more: `padUp` lets a synth note go.
+            held[pad] = Held(track: selectedTrack, note: hit.note, step: -1, since: audio.now())
+            return
+        }
         let step: Int
         if isPlaying {
             let heard = renderer.clock().heardFrame(at: audio.now(), outputLatency: audio.outputLatency)
@@ -253,6 +336,7 @@ final class PlayModel: AudioBreaksDelegate {
             step = 0
         }
         held[pad] = Held(track: selectedTrack, note: hit.note, step: step, since: audio.now())
+        history.remember(pattern)
         pattern = pattern.adding(hit, track: selectedTrack, step: step)
         // `live`: the engine passes over it once if its step is about to come round, so the
         // tap is not heard twice.
@@ -278,7 +362,8 @@ final class PlayModel: AudioBreaksDelegate {
         guard length != written.length else { return }
         var longer = written
         longer.length = length
-        apply(pattern.adding(longer, track: note.track, step: note.step))
+        // The same edit as the tap that wrote the note: one undo takes both.
+        apply(pattern.adding(longer, track: note.track, step: note.step), remembered: false)
     }
 
     /// Frames into the loop of what is being heard now, or nil while it is stopped or the

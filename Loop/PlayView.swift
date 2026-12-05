@@ -23,10 +23,8 @@ struct PlayView: View {
                 .padding(.top, 12)
                 .accessibilityIdentifier("play-prompt")
             Spacer(minLength: 12)
-            if model.selectedIsSynth {
-                SynthRow(model: model)
-                    .padding(.bottom, 10)
-            }
+            PadTools(model: model)
+                .padding(.bottom, 10)
             PadGrid(model: model, lights: lights)
         }
         .padding(.horizontal, 20)
@@ -104,6 +102,8 @@ struct PlayView: View {
         if let failure = model.failure { return failure }
         if model.isPaused { return "Paused. Tap to resume" }
         guard model.isRunning else { return "Starting the audio" }
+        if model.isErasing { return "Tap a pad to erase it, or Erase again to empty the layer" }
+        if !model.isRecording { return "Record is off. The pads sound and nothing is kept" }
         if model.isPlaying { return "Playing. Tap the pads to add to the loop" }
         return total == 0 ? "Tap a pad to start a loop" : "Stopped. Tap a pad or play to go on"
     }
