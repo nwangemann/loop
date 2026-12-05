@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Interruptions: when one ends without iOS saying to resume (another app started playing), Loop no longer takes the audio back. It pauses with "Paused. Tap to resume" and waits for a tap or for the app to come back to the screen. Debug builds can post fake interruptions for the UI tests.
+
 - The ring lays out its chord names once per analysis instead of on every frame (they are now `Canvas` symbols), taking text layout out of the 60 Hz drawing loop.
 
 - Analysis reruns move from `RecorderModel` into `LoopReading` in LoopCore, with tests: requests run in the order asked, the latest wins (a superseded request is skipped or its result dropped), a saved loop opens in two passes with only the second kept, and chord fixes hold across readings. Before, each rerun was its own task and their order rested on the buttons being disabled while one ran. A saved loop no longer briefly shows soundscape's own reading before its saved one.

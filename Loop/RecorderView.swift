@@ -15,7 +15,7 @@ struct RecorderView: View {
                     header
                     Spacer(minLength: 16)
                     // Nothing to animate under the Loops sheet, which covers the ring, or off screen.
-                    LoopButton(model: model, playhead: playhead, paused: showsLoops || scenePhase != .active)
+                    LoopButton(model: model, playhead: playhead, paused: showsLoops || scenePhase != .active || model.isPaused)
                     Spacer(minLength: 16)
                     AnalysisPanel(model: model, playhead: playhead)
                 }
@@ -165,6 +165,16 @@ private struct LoopButton: View {
     }
 
     @ViewBuilder private var glyph: some View {
+        if model.isPaused {
+            Image(systemName: "play.fill")
+                .font(.system(size: 52, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+        } else {
+            phaseGlyph
+        }
+    }
+
+    @ViewBuilder private var phaseGlyph: some View {
         switch model.phase {
         case .idle, .failed:
             Circle().fill(Color.accentColor).frame(width: 120, height: 120)
@@ -190,7 +200,8 @@ private struct LoopButton: View {
     }
 
     private var label: String {
-        switch model.phase {
+        if model.isPaused { return "Resume" }
+        return switch model.phase {
         case .idle, .failed: "Start loop"
         case .recording: "Close loop"
         case .looping: "Clear loop"
@@ -198,6 +209,7 @@ private struct LoopButton: View {
     }
 
     private var prompt: String {
+        if model.isPaused { return "Paused. Tap to resume" }
         if let notice = model.notice { return notice }
         return switch model.phase {
         case .idle: "Tap on the first beat to start a loop"

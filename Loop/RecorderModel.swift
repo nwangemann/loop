@@ -54,6 +54,9 @@ final class RecorderModel {
     private(set) var microphoneDenied = false
     /// Audio is stopped for the background and waits for the screen to come back.
     private(set) var isSuspended = false
+    /// An interruption ended without the system saying to resume (another app may be playing):
+    /// audio stays stopped until a tap or the screen coming back.
+    private(set) var isPaused = false
     /// A media services reset came while suspended: the engine is rebuilt when the screen returns.
     private var needsRebuild = false
     /// Tasks that turn interruptions and media services resets into `audioBroke`,
@@ -149,6 +152,10 @@ final class RecorderModel {
     /// The main button.
     func tap() {
         notice = nil
+        if isPaused {
+            resumeFromPause()
+            return
+        }
         switch phase {
         case .idle:
             recordingStart = engine.now()
@@ -272,10 +279,31 @@ final class RecorderModel {
         }
     }
 
+    /// An interruption is over. Audio comes back only when the system says to resume; otherwise
+    /// another app may have the audio, and Loop waits to be asked.
+    func interruptionEnded(shouldResume: Bool) {
+        guard prepared else { return }
+        if shouldResume {
+            audioReturned()
+            return
+        }
+        engine.suspend()
+        isPaused = true
+        Log.audio.notice("Interruption ended without resume: paused")
+    }
+
+    /// The player asked for the audio back after a pause: listen again and play the loop from its
+    /// start. A recording the interruption broke is cleared, as its tap would.
+    private func resumeFromPause() {
+        isPaused = false
+        audioReturned()
+        if case .failed = phase { phase = .idle }
+    }
+
     /// The audio may run again: listen anew and play the loop from its start. Waits for the
-    /// screen when the app is in the background.
+    /// screen when the app is in the background, and for the player when paused.
     func audioReturned() {
-        guard prepared, !isSuspended else { return }
+        guard prepared, !isSuspended, !isPaused else { return }
         do {
             try engine.resume()
         } catch {
@@ -324,6 +352,7 @@ final class RecorderModel {
         }
         guard isSuspended else { return }
         isSuspended = false
+        isPaused = false
         if needsRebuild { rebuildEngine() } else { audioReturned() }
     }
 
@@ -331,15 +360,22 @@ final class RecorderModel {
         let center = NotificationCenter.default
         watchers.append(Task { [weak self] in
             // `Notification` is not Sendable: reduce it to a Bool inside the sequence.
+            // `Notification` is not Sendable: reduce it to began, or ended with whether to resume.
             let interruptions = center.notifications(named: AVAudioSession.interruptionNotification)
-                .compactMap { note -> Bool? in
+                .compactMap { note -> (began: Bool, shouldResume: Bool)? in
                     guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                         let type = AVAudioSession.InterruptionType(rawValue: raw)
                     else { return nil }
-                    return type == .began
+                    let options = AVAudioSession.InterruptionOptions(
+                        rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                    return (type == .began, options.contains(.shouldResume))
                 }
-            for await began in interruptions {
-                if began { self?.audioBroke() } else { self?.audioReturned() }
+            for await event in interruptions {
+                if event.began {
+                    self?.audioBroke()
+                } else {
+                    self?.interruptionEnded(shouldResume: event.shouldResume)
+                }
             }
         })
         watchers.append(Task { [weak self] in

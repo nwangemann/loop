@@ -342,6 +342,50 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("prompt"), toRead: "Recording was interrupted. Tap to start again.")
     }
 
+    /// An interruption that ends without the system saying to resume (another app took the audio)
+    /// leaves the loop paused; a tap brings it back.
+    func testAnInterruptionWithoutResumeWaitsForATap() throws {
+        recordDemoLoop()
+        notify_post("app.loop.Loop.interruptionBegan")
+        notify_post("app.loop.Loop.interruptionEnded")
+
+        expect(element("prompt"), toRead: "Paused. Tap to resume")
+        XCTAssertEqual(app.buttons["loop-button"].label, "Resume")
+        expectThePlayheadToStay()
+
+        tapLoopButton()
+        expect(element("prompt"), toRead: "Looping. Tap to clear")
+        XCTAssertTrue(element("tempo").exists, "the loop's analysis should stay")
+        expectThePlayheadToMove()
+    }
+
+    /// When the system says to resume, the loop comes back by itself.
+    func testAnInterruptionWithResumePlaysOn() throws {
+        recordDemoLoop()
+        notify_post("app.loop.Loop.interruptionBegan")
+        notify_post("app.loop.Loop.interruptionEndedResume")
+
+        sleep(1)
+        XCTAssertEqual(element("prompt").label, "Looping. Tap to clear")
+        expectThePlayheadToMove()
+    }
+
+    /// A recording an interruption broke is cleared by the tap that resumes.
+    func testResumingAfterABrokenRecordingStartsAfresh() throws {
+        app.launchArguments += ["-demoInput", "1", "-demoBars", "4", "-inMemoryStore", "1"]
+        app.launch()
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 15))
+        tapLoopButton()
+        XCTAssertTrue(app.buttons["Close loop"].waitForExistence(timeout: 5))
+        notify_post("app.loop.Loop.interruptionBegan")
+        notify_post("app.loop.Loop.interruptionEnded")
+
+        expect(element("prompt"), toRead: "Paused. Tap to resume")
+        tapLoopButton()
+        expect(element("prompt"), toRead: "Tap on the first beat to start a loop")
+        XCTAssertEqual(app.buttons["loop-button"].label, "Start loop")
+    }
+
     /// With the microphone refused, a tap asks again instead of starting a loop that cannot record,
     /// and the screen offers Settings.
     func testARefusedMicrophoneOffersSettings() throws {
@@ -459,6 +503,18 @@ final class LoopFlowUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.5)
         }
         XCTAssertGreaterThanOrEqual(heard.count, 2, "heard \(heard.sorted())", file: file, line: line)
+    }
+
+    /// The loop button's value (the chord under the playhead) does not change for three seconds,
+    /// longer than any chord of the demo loop lasts.
+    private func expectThePlayheadToStay(file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons["loop-button"]
+        var heard = Set<String>()
+        for _ in 0..<6 {
+            heard.insert(button.value as? String ?? "")
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertEqual(heard.count, 1, "heard \(heard.sorted())", file: file, line: line)
     }
 
     /// Tap the middle of the loop button, where a player taps. `tap()` on the element picks its
