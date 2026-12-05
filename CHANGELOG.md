@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's drum sounds, in LoopCore: `DrumVoice` synthesizes each drum from a tone and filtered noise, and the Classic `DrumKit` is eight patches for it (kick, snare, two hats, clap, two toms, cowbell). No sound files.
+
 - First piece of a play mode (a loop made by playing pads): `PlayPattern` and `PlayTiming` in LoopCore, the pattern as a value and its steps placed on whole frames. Nothing in the app uses them yet.
 
 - Interruptions: when one ends without iOS saying to resume (another app started playing), Loop no longer takes the audio back. It pauses with "Paused. Tap to resume" and waits for a tap or for the app to come back to the screen. Debug builds can post fake interruptions for the UI tests.
