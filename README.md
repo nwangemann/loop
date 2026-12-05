@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/nwangemann/loop/actions/workflows/ci.yml/badge.svg)](https://github.com/nwangemann/loop/actions/workflows/ci.yml)
 
-A looper for your phone that tells you what you just played. Tap on the first beat to start a loop, tap again to close it, and it repeats while the app shows its chords with Roman numerals, its likely key and its tempo. A companion to [soundscape](https://github.com/nwangemann/soundscape), which does the same for whole audio files in the browser.
+A looper for your phone that tells you what you just played. Tap on the first beat to start a loop, tap again to close it, and it repeats while the app shows its chords with Roman numerals, its likely key and its tempo. A second mode, Play, makes a loop the other way round: from drum and synth pads, with no microphone. A companion to [soundscape](https://github.com/nwangemann/soundscape), which does the same for whole audio files in the browser.
 
-Status: an early build. One screen, one loop at a time; loops can be saved with their corrections. Follows the system's light or dark appearance and text size.
+Status: an early build. Two modes, Listen and Play, one loop at a time in each; loops and patterns can be saved. Play is new: it has been checked in the simulator and by tests, not yet by ear on a phone. Follows the system's light or dark appearance and text size.
 
 <p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/playing-dark.png"><img src="docs/images/playing-light.png" alt="A four-bar loop of C, F, Fm, C playing: the ring of chords with the playhead on F, the key C major marked as a guess, 120 BPM, and the chord row with Roman numerals" width="300"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/card-dark.png"><img src="docs/images/card-light.png" alt="The chord sheet for Fm: iv borrowed from C minor, the chord picker, and the teaching card on borrowing a chord from the parallel key with its example progression" width="300"></picture>
 </p>
 
-Screenshots from the iOS Simulator with the built-in demo input (`-demoProgression borrowed`); they follow your light or dark setting.
+Screenshots from the iOS Simulator with the built-in demo input (`-demoProgression borrowed`); they follow your light or dark setting. Play mode's is [further down](#play-mode).
 
 ## How it works
 
@@ -47,6 +47,21 @@ The share button (on the playing loop once saved, and on each row of the list) o
 
 Tap a chord to see what it is doing in the key. A chord from outside the key (borrowed from the parallel minor, a secondary dominant, a chromatic or modal chord) is marked with a dot and opens soundscape's explanation of it, with a short lesson and an example progression. Chords that belong to the key have no card yet: the sheet just says so.
 
+## Play mode
+
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/play-dark.png"><img src="docs/images/play-light.png" alt="Play mode with a two-bar pattern at 96 BPM in 4/4: layers for drums, bass and keys, a ring with a dot for every hit and the playhead near the end of the loop, and eight pads labelled C4 to C5 in C major" width="300"></picture>
+</p>
+
+The switch at the top chooses Listen or Play. Play needs no microphone: every sound is made on the phone as it plays, and the app ships no audio files ([ADR 0005](docs/adr/0005-synthesized-play-engine.md)).
+
+- **Pads.** Tap a pad and the loop starts with that hit on its first step; later taps land on the step nearest what you were hearing. A pad sounds as your finger lands, louder nearer its top. The ring shows the loop going round with a dot for every hit.
+- **The loop.** Tempo from 60 to 200 BPM, swing, 1 to 8 bars, and a meter of 4/4, 3/4, 6/8, 5/4 or 7/8, all changeable while it plays. A longer loop repeats what you played; a new meter empties the loop, after asking. A metronome clicks on the beat.
+- **Layers.** The drums, and up to three synth layers: a bass, keys and a lead, each with mute, volume and a choice of five sounds. A synth layer's pads are the eight notes of a key you choose, from an octave you choose; hold a pad and the note is as long as you held it.
+- **Undo, erase, record.** Undo goes back up to fifty edits. Hold Erase and tap a pad to clear it, or tap Erase twice to empty the layer. With Record off the pads only sound.
+- **Keeping it.** The pattern on the pads is still there next time. "Save" keeps it in a list of patterns to open, rename and delete ([ADR 0006](docs/adr/0006-saved-patterns.md)).
+- **Read it in Listen.** Sends the pattern to Listen as a loop, where it is named like any other (key, chords, at the tempo you made it) and can be saved and shared. A pattern of drums alone is still given a key and chords: the analysis expects harmony.
+
 ## Build and run
 
 Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.xcodeproj` and run the `Loop` scheme, or:
@@ -56,7 +71,7 @@ Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.
 ./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
 ```
 
-To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops and keeps none. `-mutePlayback 1` plays the loop silently (the UI tests pass it).
+To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops or patterns and keeps none. `-mutePlayback 1` plays the loop silently (the UI tests pass it). `-mode play` or `-mode listen` opens the app in that mode, whichever it was last in.
 
 On every push to `main` and every pull request, GitHub Actions runs the LoopCore tests on a hosted Mac (required) and builds the app and its UI tests for the simulator (informative: hosted runners can lag behind the iOS SDK the app needs). The UI tests run only locally.
 

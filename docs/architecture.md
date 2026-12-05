@@ -61,7 +61,7 @@ A recording cannot survive a break because the capture buffer assumes gapless ch
 
 ## Play mode
 
-A second mode is under way: a loop made by playing pads, with no microphone and every sound synthesized. It is part-built. The engine exists whole, in `LoopCore` (the data model and editing, the drum and synth sounds, the sequencer, the node that plays it, the bounce to audio). The app has the mode switch and a Play screen: a row of loop settings, up to four layers (drums and synths), eight pads, a ring and a transport. How it feels and sounds on a phone has not been judged.
+The second mode: a loop made by playing pads, with no microphone and every sound synthesized ([ADR 0005](adr/0005-synthesized-play-engine.md)). Everything but the screen is in `LoopCore`: the pattern and its editing, the drum and synth sounds, the sequencer, the node that plays it, the bounce to audio. The app has the mode switch and Play's screen: a row of loop settings, up to four layers (drums and synths), a ring with the transport at its centre, tools and eight pads. It has been built and checked in the simulator and by tests; how it sounds, and how the timing feels under a finger on a phone, has not been judged.
 
 `PlayPattern` is the loop as a value: tempo, `Meter`, bars, swing, and up to four layers (`Track`), each a grid of steps holding up to six `Hit`s. A `Meter` is beats in a bar and grid steps in a beat, and the tempo counts the beat: 4/4 is four beats of four steps, 6/8 two beats of six (the dotted quarter), 7/8 seven beats of two. A pattern holds at most 256 steps.
 

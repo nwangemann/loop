@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode is documented: a section and screenshots in the README, and [ADR 0005](docs/adr/0005-synthesized-play-engine.md) on why its sound is synthesized and its engine is our own.
+
 - "Read it in Listen" sends a play pattern to Listen as a loop, where it is named (key, chords, at the tempo it was made at) and can be saved and shared like a recorded one. Save, Patterns and Read it are in one menu in Play's settings row, which now fits a small phone.
 
 - Play mode keeps its patterns. The pattern on the pads is still there the next time the app opens. Save keeps it by name in a list of patterns, from which one can be opened, renamed, deleted, or a new one started ([ADR 0006](docs/adr/0006-saved-patterns.md)).
