@@ -14,7 +14,8 @@ struct RecorderView: View {
                 VStack(spacing: 0) {
                     header
                     Spacer(minLength: 16)
-                    LoopButton(model: model, playhead: playhead)
+                    // Nothing to animate under the Loops sheet, which covers the ring, or off screen.
+                    LoopButton(model: model, playhead: playhead, paused: showsLoops || scenePhase != .active)
                     Spacer(minLength: 16)
                     AnalysisPanel(model: model, playhead: playhead)
                 }
@@ -108,17 +109,21 @@ private struct LoopButton: View {
     let model: RecorderModel
     /// The ring keeps it up to date while a loop plays.
     let playhead: Playhead
+    /// Stop redrawing the ring: it is covered or off screen.
+    let paused: Bool
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 20) {
             Button(action: model.tap) {
                 ZStack {
-                    // Only the ring redraws every frame, and only while a loop plays. The button
-                    // itself is rebuilt only when the sounding chord changes.
+                    // Only the ring redraws every frame, and only while a loop plays and is in
+                    // view. 60 frames a second is smooth for a ring that turns once a loop; ProMotion
+                    // screens would otherwise draw it at 120. The button itself is rebuilt only when
+                    // the sounding chord changes.
                     Group {
                         if model.phase == .looping {
-                            TimelineView(.animation) { _ in
+                            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: paused)) { _ in
                                 let position = model.position()
                                 let chords = model.analysis?.chords ?? []
                                 LoopRing(chords: chords, length: model.loopLength, position: position)

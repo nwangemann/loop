@@ -127,6 +127,19 @@ final class LoopFlowUITests: XCTestCase {
         expect(element("tempo"), toRead: "60 BPM")
         expect(element("key"), toRead: "A minor")
         expect(app.buttons["save-loop"], toRead: "Saved")
+        expectThePlayheadToMove()
+    }
+
+    /// The ring stops drawing under the Loops sheet and picks up again when it closes.
+    func testThePlayheadMovesAgainAfterTheLoopsSheet() throws {
+        recordDemoLoop()
+        app.buttons["loops-button"].tap()
+        let done = app.buttons["loops-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        sleep(2)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        expectThePlayheadToMove()
     }
 
     /// A saved loop takes a name from a swipe in the list, and an empty name gives it back its key.
