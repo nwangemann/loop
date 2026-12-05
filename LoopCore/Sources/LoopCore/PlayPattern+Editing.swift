@@ -49,6 +49,35 @@ extension PlayPattern {
         return pattern
     }
 
+    /// How many times a note (a drum pad) is on a layer's grid.
+    public func hitCount(track: Int, note: UInt8) -> Int {
+        guard tracks.indices.contains(track) else { return 0 }
+        return tracks[track].steps.reduce(0) { count, hits in count + hits.filter { $0.note == note }.count }
+    }
+
+    /// The hits of a layer that began sounding in the last `window` frames before `heardFrame`
+    /// (frames into the loop of what is being heard): what the screen lights up. Looks across
+    /// the loop's seam, so the last step still shows just after the loop comes round.
+    public func hitsSounding(track: Int, heardFrame: Double, window: Double) -> [Hit] {
+        guard tracks.indices.contains(track), stepCount > 0 else { return [] }
+        let timing = timing
+        let length = Double(timing.loopFrames)
+        let steps = tracks[track].steps
+        let around = Int((heardFrame / timing.framesPerStep).rounded(.down))
+        // Enough steps back to cover the window, and one forward for a step swung early of the
+        // even grid (none is, but rounding can put a frame one step on).
+        let back = Int((window / timing.framesPerStep).rounded(.up)) + 1
+        var found: [Hit] = []
+        for candidate in (around - back)...(around + 1) {
+            let step = ((candidate % stepCount) + stepCount) % stepCount
+            guard steps.indices.contains(step), !steps[step].isEmpty else { continue }
+            var since = heardFrame - Double(timing.triggerFrame(step))
+            if since < 0 { since += length }
+            if since < window { found += steps[step] }
+        }
+        return found
+    }
+
     /// The largest number of bars this meter allows.
     public var maxBars: Int { max(1, Self.maxSteps / max(1, meter.stepsPerBar)) }
 

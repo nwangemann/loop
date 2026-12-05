@@ -135,6 +135,52 @@ import Testing
     }
 }
 
+@Suite struct PlaySoundingTests {
+    /// One bar at 120 (6000 frames a step): kick on steps 0 and 15, hat on step 4.
+    private var pattern: PlayPattern {
+        PlayPattern(tempo: 120)
+            .adding(Hit(note: 0), track: 0, step: 0)
+            .adding(Hit(note: 2), track: 0, step: 4)
+            .adding(Hit(note: 0), track: 0, step: 15)
+    }
+
+    private func notes(at frame: Double, window: Double = 4800) -> [UInt8] {
+        pattern.hitsSounding(track: 0, heardFrame: frame, window: window).map(\.note)
+    }
+
+    @Test func aHitShowsFromItsFrameForTheWindow() {
+        #expect(notes(at: 23_999) == [])
+        #expect(notes(at: 24_000) == [2])
+        #expect(notes(at: 28_799) == [2])
+        #expect(notes(at: 28_800) == [])
+    }
+
+    @Test func theLastStepStillShowsAcrossTheSeam() {
+        // Step 15 is at 90 000; a window of 8000 runs 2000 frames into the next pass, where
+        // step 0's kick shows as well.
+        #expect(notes(at: 95_999, window: 8000) == [0])
+        #expect(notes(at: 1000, window: 8000) == [0, 0])
+        #expect(notes(at: 2500, window: 8000) == [0])
+    }
+
+    @Test func aWindowLongerThanAStepLooksFurtherBack() {
+        #expect(notes(at: 24_000 + 13_000, window: 14_000) == [2])
+    }
+
+    @Test func swungHitsShowWhereTheySound() {
+        let swung = PlayPattern(tempo: 120, swing: 0.4).adding(Hit(note: 1), track: 0, step: 1)
+        #expect(swung.hitsSounding(track: 0, heardFrame: 6000, window: 2000).isEmpty)
+        #expect(swung.hitsSounding(track: 0, heardFrame: 8400, window: 2000).map(\.note) == [1])
+    }
+
+    @Test func countsByNote() {
+        #expect(pattern.hitCount(track: 0, note: 0) == 2)
+        #expect(pattern.hitCount(track: 0, note: 2) == 1)
+        #expect(pattern.hitCount(track: 0, note: 5) == 0)
+        #expect(pattern.hitCount(track: 3, note: 0) == 0)
+    }
+}
+
 @Suite struct PlayCommandsTests {
     /// A pattern of two layers with hits scattered by a seeded generator.
     private func scattered(seed: UInt32, fill: UInt32 = 3) -> PlayPattern {

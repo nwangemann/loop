@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- A mode switch at the top of the screen: Listen (the app so far) and Play. Each mode keeps its state while the other is on screen and only the one on screen runs audio. Play's audio engine starts, survives the background, interruptions and a media services reset, but its screen is empty until the pads are built. `-mode play` opens the app in Play.
+- Play mode's first screen: eight drum pads that sound on touch, louder nearer the top; the first tap starts a one-bar loop with that hit on its first step, and later taps land on the nearest step. A ring shows the loop going round with a dot for each hit, and its centre starts and stops it. Pads light as the loop plays them.
+
+- A mode switch at the top of the screen: Listen (the app so far) and Play. Each mode keeps its state while the other is on screen and only the one on screen runs audio. Play's audio engine starts and survives the background, interruptions and a media services reset. `-mode play` opens the app in Play.
 
 - Watching for interruptions, media services resets and route changes moves from `RecorderModel` into `AudioBreaks`, so a second mode can share it. `LoopEngine` sets its session category on every resume. No change in behaviour.
 
