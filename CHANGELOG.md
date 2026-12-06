@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's pads can be laid out in more scales: the seven modes (major, dorian, phrygian, lydian, mixolydian, minor, locrian) and the major and minor pentatonic, on any note. The key menu has a Scale row and the twelve tonics of the scale in use. A pentatonic has five notes, so eight pads reach past the octave. The scales and their spelling come from soundscape.
+
 - Play mode's textures: two sounds to hold and sweep, Wind (filtered noise) and Drone (slow saws on the key's first note), at the end of a synth layer's Sound menu. A layer with one has the surface in its pads' place: a finger on it sounds the layer for as long as it stays, and moving it opens the filter and makes it ring. A touch starts a stopped loop, and with Record on both the held note and the sweep are kept. They are sounds of the synth layer, so saved patterns are unchanged.
 
 - Play mode's synth has an FM voice: a sine whose phase a second sine moves, brightest at the start of a note and when the pad is hit hard. Two sounds use it, E-piano and Bell, making ten. A high note gets less of it, so it does not alias.

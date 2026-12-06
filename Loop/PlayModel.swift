@@ -30,7 +30,7 @@ final class PlayModel: AudioBreaksDelegate {
     private(set) var isPaused = false
     /// Every key the synth pads can be laid out in, and the scale of the pattern's own key.
     /// Both come from the analysis script; until it answers there are no synth layers to add.
-    private(set) var keyNames: [KeyName] = []
+    private(set) var keyNames: [PadKey] = []
     /// The scale of every key, by `KeyName.id`.
     private var scales: [String: PlayScale] = [:]
     /// Taps on the pads are written to the loop. Off, they only sound.
@@ -138,12 +138,10 @@ final class PlayModel: AudioBreaksDelegate {
         guard analyzer == nil else { return }
         do {
             let analyzer = try LoopAnalyzer()
-            let names = try await analyzer.keyNames()
-            var scales: [String: PlayScale] = [:]
-            for name in names { scales[name.id] = try await analyzer.scale(tonic: name.tonic, mode: name.mode) }
+            let names = try await analyzer.padKeys()
             self.analyzer = analyzer
             keyNames = names
-            self.scales = scales
+            scales = Dictionary(names.map { ($0.id, $0.scale) }) { first, _ in first }
         } catch {
             // The drums need no theory; only the synth layers are lost.
             Log.analysis.fault("Play mode could not load its scales: \(error, privacy: .public)")
@@ -389,10 +387,23 @@ final class PlayModel: AudioBreaksDelegate {
     }
 
     /// Lay the synth pads out in another key. The notes in the loop stay.
-    func setKey(_ key: KeyName) {
+    func setKey(_ key: PadKey) {
         guard scales[key.id] != nil else { return }
         releaseHeld()
         apply(pattern.withKey(tonic: key.tonic, mode: key.mode))
+    }
+
+    /// The scales the pads can be laid out in, by soundscape's names and in its order: the
+    /// seven modes, major first, then the pentatonics.
+    var scaleNames: [String] {
+        var seen = Set<String>()
+        return keyNames.map(\.mode).filter { seen.insert($0).inserted }
+    }
+
+    /// The same tonic in another scale.
+    func setScale(_ mode: String) {
+        guard let key = keyNames.first(where: { $0.tonic == pattern.tonic && $0.mode == mode }) else { return }
+        setKey(key)
     }
 
     /// The scale of the pattern's key, once the analysis script has given it.

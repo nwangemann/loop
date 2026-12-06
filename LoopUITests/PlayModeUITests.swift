@@ -306,6 +306,40 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertFalse(element("octave-down").isEnabled)
     }
 
+    /// The key menu has the scale first, then the twelve tonics in it. A pentatonic has five
+    /// notes, so the sixth pad is the tonic again.
+    func testThePadsFollowTheScale() throws {
+        launch(in: "play")
+        addLayer()
+        expect(element("play-key"), toRead: "C major")
+
+        chooseScale("Minor pentatonic")
+        expect(element("play-key"), toRead: "C minor pentatonic")
+        XCTAssertEqual((0..<8).map { pad($0).label }, ["C2", "Eb2", "F2", "G2", "Bb2", "C3", "Eb3", "F3"])
+
+        // The tonics on offer are now that scale's.
+        pick("A minor pentatonic", from: "play-key")
+        expect(element("play-key"), toRead: "A minor pentatonic")
+        XCTAssertEqual(pad(1).label, "C3")
+
+        // A mode is spelled by its notes: A mixolydian has D major's C#.
+        chooseScale("Mixolydian")
+        expect(element("play-key"), toRead: "A mixolydian")
+        XCTAssertEqual(pad(2).label, "C#3")
+        XCTAssertEqual(pad(6).label, "G3")
+    }
+
+    /// The key menu, its Scale row, then a scale.
+    private func chooseScale(_ scale: String) {
+        element("play-key").tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Scale'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no Scale row in the key menu")
+        row.tap()
+        let item = app.buttons[scale]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "no \(scale) among the scales")
+        item.tap()
+    }
+
     /// A tap on the layer that has the pads opens its settings: mute and the sound.
     func testALayerIsMutedAndGivenAnotherSound() throws {
         launch(in: "play")

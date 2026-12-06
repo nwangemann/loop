@@ -78,26 +78,43 @@ struct PadTools: View {
         .lineLimit(1)
     }
 
-    /// "Eb major" as "Eb", "Eb minor" as "Ebm".
+    /// "Eb major" as "Eb", "Eb minor" as "Ebm", and any other scale as its tonic alone.
     private var shortKeyName: String {
         let tonic = String(model.keyName.prefix { $0 != " " })
         return model.pattern.mode == "minor" ? tonic + "m" : tonic
     }
 
+    /// "Eb dorian" as "Eb dor": a scale with a long name, where there is room for some of it.
+    private var middleKeyName: String {
+        let tonic = String(model.keyName.prefix { $0 != " " })
+        let short = [
+            "dorian": "dor", "phrygian": "phr", "lydian": "lyd", "mixolydian": "mix", "locrian": "loc",
+            "major pentatonic": "pent", "minor pentatonic": "m pent",
+        ]
+        return short[model.pattern.mode].map { "\(tonic) \($0)" } ?? model.keyName
+    }
+
     @ViewBuilder private var synth: some View {
         let octave = model.pattern.tracks[model.selectedTrack].octave
         Menu {
-            ForEach(["major", "minor"], id: \.self) { mode in
-                Section(mode.capitalized) {
-                    ForEach(model.keyNames.filter { $0.mode == mode }) { key in
-                        Button(key.name) { model.setKey(key) }
-                    }
+            // The scale first, then the twelve tonics in it: 108 keys in one list is too many.
+            Picker("Scale", selection: Binding(get: { model.pattern.mode }, set: { model.setScale($0) })) {
+                ForEach(model.scaleNames, id: \.self) { mode in
+                    Text(mode.prefix(1).uppercased() + mode.dropFirst()).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("play-scale")
+            Section {
+                ForEach(model.keyNames.filter { $0.mode == model.pattern.mode }) { key in
+                    Button(key.name) { model.setKey(key) }
                 }
             }
         } label: {
             // The whole name where there is room; on a narrow phone "C" or "Ebm".
             ViewThatFits(in: .horizontal) {
                 Text(model.keyName)
+                Text(middleKeyName)
                 Text(shortKeyName)
             }
         }
