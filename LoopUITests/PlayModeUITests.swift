@@ -424,6 +424,50 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertFalse(surface.exists)
     }
 
+    /// A layer whose sound is a texture has the surface where its pads were: a finger on it
+    /// holds the layer's note and sweeps it, and both are kept.
+    func testATextureIsHeldAndSweptOnTheSurface() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        addLayer()
+        element("layer-1").tap()
+        XCTAssertTrue(app.buttons["layer-motion"].waitForExistence(timeout: 5))
+        pick("Wind", from: "layer-patch")
+        // The surface is the texture's own, so its settings no longer offer it.
+        XCTAssertTrue(app.buttons["layer-motion"].waitForNonExistence(timeout: 5))
+        element("play-prompt").tap()
+        XCTAssertTrue(app.buttons["layer-steps"].waitForNonExistence(timeout: 5))
+
+        let surface = element("motion-surface")
+        XCTAssertTrue(surface.waitForExistence(timeout: 5))
+        XCTAssertEqual(surface.label, "Texture")
+        XCTAssertEqual(element("layer-1").label, "Wind")
+        XCTAssertFalse(pad(0).exists)
+        XCTAssertFalse(app.buttons["motion-pads"].exists)
+        expect(element("play-prompt"), toRead: "Hold a finger on the surface to start a loop")
+
+        // The touch starts the loop with the note on its first step, and its sweep is kept.
+        sweep(surface)
+        expect(element("play-prompt"), toRead: "Playing. Hold a finger on the surface to sound it, and move it to sweep")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        XCTAssertTrue((surface.value as? String ?? "").hasPrefix("Motion on"), "found \(surface.value ?? "nothing")")
+        expectTheLoopToMove()
+
+        // The sweep and the note are two edits.
+        app.buttons["undo"].tap()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        app.buttons["undo"].tap()
+        XCTAssertEqual(element("layer-1").value as? String, "selected, no hits")
+
+        // Another sound, and the pads are back.
+        element("layer-1").tap()
+        pick("Keys", from: "layer-patch")
+        element("play-prompt").tap()
+        XCTAssertTrue(pad(0).waitForExistence(timeout: 5))
+        XCTAssertFalse(surface.exists)
+    }
+
     /// The selected layer's settings, then Motion.
     private func openTheMotionSurface() {
         element("layer-1").tap()

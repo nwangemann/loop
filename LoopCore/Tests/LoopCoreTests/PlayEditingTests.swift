@@ -53,6 +53,16 @@ import Testing
 }
 
 @Suite struct PlayEditingTests {
+    @Test func aLayerIsATextureByItsSound() {
+        var pattern = PlayPattern().addingTrack()
+        #expect(!pattern.isTexture(0) && !pattern.isTexture(1) && !pattern.isTexture(5))
+        pattern = pattern.settingTrack(1) { $0.patch = 10 }
+        #expect(pattern.isTexture(1))
+        // The drums' kit 2 is not the synth's sound 2, nor would a kit 10 be a texture.
+        pattern.tracks[0].patch = 10
+        #expect(!pattern.isTexture(0))
+    }
+
     private let empty = PlayPattern(tempo: 120)
 
     @Test func addingFollowsTheEnginesRule() {

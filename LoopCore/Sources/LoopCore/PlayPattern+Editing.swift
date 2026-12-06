@@ -187,6 +187,14 @@ extension PlayPattern {
         return pattern
     }
 
+    /// The layer's sound is a texture, played from the surface and not the pads.
+    public func isTexture(_ index: Int) -> Bool {
+        guard tracks.indices.contains(index), tracks[index].lens == .synth,
+            SynthPatch.all.indices.contains(tracks[index].patch)
+        else { return false }
+        return SynthPatch.all[tracks[index].patch].isTexture
+    }
+
     /// What a layer is called: its kit or its patch.
     public func trackName(_ index: Int) -> String {
         guard tracks.indices.contains(index) else { return "" }

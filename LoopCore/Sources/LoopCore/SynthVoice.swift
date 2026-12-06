@@ -8,6 +8,8 @@ import Foundation
 public struct SynthPatch: Sendable, Equatable {
     public enum Wave: Sendable, Equatable {
         case saw, square, triangle, sine
+        /// White noise, the same at every note: the filter gives it what pitch it has.
+        case noise
     }
 
     public var name: String
@@ -42,6 +44,9 @@ public struct SynthPatch: Sendable, Equatable {
     public var sustain = 0.7
     public var release = 0.2
     public var level = 0.35
+    /// A texture: a sound to hold and sweep, played from the surface that moves its filter and
+    /// not from the pads.
+    public var isTexture = false
 
     /// New patches go at the end: a saved pattern keeps its patch by its place here.
     public static let all = [
@@ -75,6 +80,12 @@ public struct SynthPatch: Sendable, Equatable {
         SynthPatch(
             name: "Bell", fmRatio: 3.5, fmIndex: 2, fmDecay: 0.25, fmSustain: 0.1, cutoff: 12_000, q: 0.7,
             attack: 0.001, decay: 1.4, sustain: 0, release: 0.9, level: 0.35),
+        SynthPatch(
+            name: "Wind", wave: .noise, cutoff: 700, q: 2.5, attack: 0.5, decay: 0.5, sustain: 1, release: 1.2,
+            level: 0.25, isTexture: true),
+        SynthPatch(
+            name: "Drone", wave: .saw, detuneCents: 10, extraWave: .saw, extraOctave: -1, extraLevel: 0.35,
+            cutoff: 500, q: 1.5, attack: 0.8, decay: 1, sustain: 0.9, release: 1.5, level: 0.28, isTexture: true),
     ]
 }
 
@@ -87,6 +98,7 @@ public struct SynthVoice: Sendable {
     /// Frames between filter retunes: the cutoff moves slowly, and `tan` is not free.
     private static let retuneEvery = 32
     private static let chokeSeconds = 0.002
+    private static let noiseSeed: UInt32 = 22_222
 
     private enum Stage: Sendable {
         case attack, decay, release
@@ -131,6 +143,7 @@ public struct SynthVoice: Sendable {
     private var detunedPhase = 0.0
     private var extraPhase = 0.0
     private var modulatorPhase = 0.0
+    private var noise: UInt32 = 0
     /// The note's own index: the patch's, less for a soft note, and held under the sample rate.
     private var index = 0.0
     /// 1 at the note's start, falling to 0: how far the index is above its sustain.
@@ -192,6 +205,7 @@ public struct SynthVoice: Sendable {
         detunedPhase = 0
         extraPhase = 0
         modulatorPhase = 0
+        noise = Self.noiseSeed
         if fmRatio > 0 {
             // The sidebands that matter reach `index + 1` modulator frequencies above the note.
             // Keep them under 0.45 of the sample rate, so a high note is plainer, not aliased.
@@ -234,6 +248,7 @@ public struct SynthVoice: Sendable {
         let detunedStep = self.step * detuneRatio
         let extraStep = self.step * extraRatio
         let isFM = fmRatio > 0
+        let isNoise = wave == .noise
         let modulatorStep = self.step * fmRatio
         let index = index, fmSustain = fmSustain, fmRate = fmRate
         let scale = level * gain * mixScale
@@ -265,6 +280,9 @@ public struct SynthVoice: Sendable {
                 modulatorPhase += modulatorStep
                 if modulatorPhase >= 1 { modulatorPhase -= 1 }
                 indexEnvelope -= indexEnvelope * fmRate
+            } else if isNoise {
+                noise = noise &* 1_664_525 &+ 1_013_904_223
+                sample = Double(Int32(bitPattern: noise)) / 2_147_483_648
             } else {
                 sample = Self.oscillator(wave, phase, step)
             }
@@ -322,6 +340,9 @@ public struct SynthVoice: Sendable {
     /// square have their jumps smoothed (polyBLEP) so high notes do not alias.
     private static func oscillator(_ wave: SynthPatch.Wave, _ phase: Double, _ step: Double) -> Double {
         switch wave {
+        case .noise:
+            // Made in `render`, which keeps its state; a second oscillator of noise is silent.
+            return 0
         case .sine:
             return sin(2 * .pi * phase)
         case .triangle:

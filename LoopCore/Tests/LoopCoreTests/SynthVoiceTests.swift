@@ -31,7 +31,8 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
 
     /// A saved pattern keeps its patch by its place in the list, so the list only grows at its end.
     @Test func patchesAreNamedAndSane() {
-        #expect(SynthPatch.all.map(\.name) == ["Pluck", "Bass", "Lead", "Pad", "Keys", "Sub", "Organ", "Strings", "E-piano", "Bell"])
+        #expect(SynthPatch.all.map(\.name) == ["Pluck", "Bass", "Lead", "Pad", "Keys", "Sub", "Organ", "Strings", "E-piano", "Bell", "Wind", "Drone"])
+        #expect(SynthPatch.all.filter(\.isTexture).map(\.name) == ["Wind", "Drone"])
         for patch in SynthPatch.all {
             #expect(patch.level > 0 && patch.level <= 1)
             #expect(patch.sustain >= 0 && patch.sustain <= 1)
@@ -43,8 +44,9 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
         #expect(render(&voice, frames: 1000).allSatisfy { $0 == 0 })
     }
 
-    /// The A above middle C sounds at 440 Hz, whatever the patch adds around it.
-    @Test(arguments: patches) func aIs440(patch: Int) {
+    /// The A above middle C sounds at 440 Hz, whatever the patch adds around it. (Noise has no
+    /// note: `theWindHasNoPitch`.)
+    @Test(arguments: patches.filter { SynthPatch.all[$0].wave != .noise }) func aIs440(patch: Int) {
         var voice = voice(patch)
         voice.trigger(note: 69, velocity: 127)
         #expect(abs(peakHertz(render(&voice, frames: 20_000)) - 440) <= 3)
@@ -127,6 +129,31 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
         voice.trigger(note: 24, velocity: 127)
         let low = render(&voice, frames: 24_000)
         #expect((high + low).allSatisfy { $0.isFinite && abs($0) <= 1 })
+    }
+
+    /// Noise is the same whatever the note, and spread over the spectrum, not gathered at one
+    /// frequency.
+    @Test func theWindHasNoPitch() {
+        var low = voice(10)
+        low.trigger(note: 40, velocity: 100)
+        var high = voice(10)
+        high.trigger(note: 80, velocity: 100)
+        let out = render(&low, frames: 48_000)
+        #expect(out == render(&high, frames: 48_000))
+        let energy = Spectrum(size: 16_384).magnitudes(of: out.map(Double.init), from: 24_000).map { $0 * $0 }
+        #expect((energy.max() ?? 0) < 0.1 * energy.reduce(0, +))
+    }
+
+    /// A texture swells and lingers: it is quiet in its first 50 ms and still sounds half a
+    /// second after it is let go.
+    @Test(arguments: [10, 11]) func aTextureSwellsAndLingers(patch: Int) {
+        let peak: (ArraySlice<Float>) -> Float = { $0.map(abs).max() ?? 0 }
+        var voice = voice(patch)
+        voice.trigger(note: 48, velocity: 127, gateFrames: 96_000)
+        let out = render(&voice, frames: 144_000)
+        let full = peak(out[72_000..<96_000])
+        #expect(peak(out[..<2400]) < 0.3 * full)
+        #expect(peak(out[120_000..<122_400]) > 0.2 * full)
     }
 
     /// An FM note starts bright and mellows: the modulator's sidebands fall away and leave the

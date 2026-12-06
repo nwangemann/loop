@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's textures: two sounds to hold and sweep, Wind (filtered noise) and Drone (slow saws on the key's first note), at the end of a synth layer's Sound menu. A layer with one has the surface in its pads' place: a finger on it sounds the layer for as long as it stays, and moving it opens the filter and makes it ring. A touch starts a stopped loop, and with Record on both the held note and the sweep are kept. They are sounds of the synth layer, so saved patterns are unchanged.
+
 - Play mode's synth has an FM voice: a sine whose phase a second sine moves, brightest at the start of a note and when the pad is hit hard. Two sounds use it, E-piano and Bell, making ten. A high note gets less of it, so it does not alias.
 
 - Play mode has more sounds. The drums have three kits (Classic, Tight, Deep), chosen under "Kit" in the drum layer's settings; every kit keeps the pads in the same order, so a loop still makes sense on another kit. Synth layers have three more sounds (Sub, Organ, Strings), eight in all, and "Sound" is now a menu. All are parameter tables for the same two voices; saved patterns are unchanged.

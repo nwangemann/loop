@@ -131,7 +131,8 @@ private struct LayerSettings: View {
                 HStack {
                     Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
                         .accessibilityIdentifier("layer-steps")
-                    if track.lens == .synth {
+                    // A texture already has the surface in its pads' place.
+                    if track.lens == .synth, !model.pattern.isTexture(layer) {
                         Button("Motion", systemImage: "hand.draw", action: showMotion)
                             .accessibilityIdentifier("layer-motion")
                             .accessibilityHint("Swaps the pads for a surface that sweeps the layer's filter")

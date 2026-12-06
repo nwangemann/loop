@@ -1,7 +1,8 @@
 import LoopCore
 import SwiftUI
 
-/// A surface in the pads' place, opened from a synth layer's settings, that moves the layer's filter: left to right opens it, and
+/// A surface in the pads' place, opened from a synth layer's settings, that moves the layer's filter (a layer whose sound
+/// is a texture always has it, and a finger on it also holds the layer's note): left to right opens it, and
 /// bottom to top makes it ring. The sound follows the finger at once; with Record on and the
 /// loop playing, the sweep is kept step by step and played back on every pass.
 struct MotionSurface: View {
@@ -45,19 +46,25 @@ struct MotionSurface: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityElement()
-        .accessibilityLabel("Motion")
+        .accessibilityLabel(model.selectedIsTexture ? "Texture" : "Motion")
         .accessibilityValue(count == 0 ? "No motion" : count == 1 ? "Motion on 1 step" : "Motion on \(count) steps")
-        .accessibilityHint("Left to right opens the filter, bottom to top makes it ring")
+        .accessibilityHint(
+            model.selectedIsTexture
+                ? "Hold to sound it. Left to right opens the filter, bottom to top makes it ring"
+                : "Left to right opens the filter, bottom to top makes it ring")
         .accessibilityAddTraits(.allowsDirectInteraction)
         .accessibilityAction(named: "Clear motion") { model.clearMotion() }
         .accessibilityIdentifier("motion-surface")
         // Above the surface, so a touch on it goes back to the pads and moves nothing.
         .overlay(alignment: .topTrailing) {
-            Button("Pads", systemImage: "square.grid.2x2") { model.showMotion(false) }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .padding(8)
-                .accessibilityIdentifier("motion-pads")
+            // A texture has no pads to go back to.
+            if !model.selectedIsTexture {
+                Button("Pads", systemImage: "square.grid.2x2") { model.showMotion(false) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .padding(8)
+                    .accessibilityIdentifier("motion-pads")
+            }
         }
         .frame(height: Self.height)
     }

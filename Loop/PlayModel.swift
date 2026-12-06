@@ -42,7 +42,9 @@ final class PlayModel: AudioBreaksDelegate {
     /// Each layer's note repeat. A way of playing, not part of the pattern: it is not saved.
     private(set) var arps = [Arp](repeating: Arp(), count: PlayPattern.maxTracks)
     /// The motion surface has the pads' place. Only a synth layer has one.
-    private(set) var showsMotion = false
+    private var motionOpen = false
+    /// A finger on the surface is holding a texture's note.
+    private var textureHeld = false
     /// Where a finger has the layer's filter, while one is on the motion surface.
     private(set) var motionTouch: Motion?
     /// The scene on screen was asked for while the loop was going round, and the loop is still
@@ -264,7 +266,7 @@ final class PlayModel: AudioBreaksDelegate {
             replacedAt = history.count
             send(new)
         }
-        showsMotion = false
+        motionOpen = false
         selectedTrack = 0
     }
 
@@ -329,6 +331,13 @@ final class PlayModel: AudioBreaksDelegate {
     /// The selected layer plays notes, not drums.
     var selectedIsSynth: Bool { pattern.tracks[selectedTrack].lens == .synth }
 
+    /// The selected layer's sound is a texture: held and swept on the surface, which it has in
+    /// the pads' place for as long as it is the layer's sound.
+    var selectedIsTexture: Bool { pattern.isTexture(selectedTrack) }
+
+    /// The surface is in the pads' place: opened on a synth layer, or always for a texture.
+    var showsMotion: Bool { motionOpen || selectedIsTexture }
+
     /// A layer can be added: there is room, and the scale its pads need is known.
     var canAddLayer: Bool { pattern.nextTrack != nil && scale != nil }
 
@@ -336,7 +345,7 @@ final class PlayModel: AudioBreaksDelegate {
         guard pattern.tracks.indices.contains(index), index != selectedTrack else { return }
         releaseHeld()
         disarm()
-        showsMotion = false
+        motionOpen = false
         selectedTrack = index
     }
 
@@ -444,12 +453,15 @@ final class PlayModel: AudioBreaksDelegate {
     /// brings the pads back too.
     func showMotion(_ shown: Bool) {
         releaseHeld()
-        showsMotion = shown && selectedIsSynth
+        motionOpen = shown && selectedIsSynth
     }
 
     /// A finger landed or moved on the motion surface: the selected layer's filter goes there
     /// at once, and with Record on and the loop going round, each step that passes while the
     /// finger is down keeps where it was. With Erase on, the touch takes the layer's motion away.
+    /// On a texture the finger also holds the layer's note, the key's tonic in the layer's
+    /// octave, as a finger on the first pad would: it sounds until the finger lifts, starts a
+    /// stopped loop and, with Record on, is written as long as it was held.
     func motionMoved(_ point: Motion) {
         guard isRunning, selectedIsSynth, !motionSpent else { return }
         if motionTouch == nil {
@@ -470,14 +482,24 @@ final class PlayModel: AudioBreaksDelegate {
                 }
             }
         }
+        let landed = motionTouch == nil
         motionTouch = point
         renderer.send(.touchMotion(track: UInt8(motionTrack), motion: point))
+        // After the filter has been sent where the finger is, so the note starts from there.
+        if landed, selectedIsTexture {
+            textureHeld = true
+            padDown(0)
+        }
         writeMotion()
     }
 
     /// The finger lifted: the filter goes back to what is recorded, or to rest.
     func motionEnded() {
         motionSpent = false
+        if textureHeld {
+            textureHeld = false
+            padUp(0)
+        }
         guard motionTouch != nil else { return }
         motionWriter?.cancel()
         motionWriter = nil
@@ -518,7 +540,7 @@ final class PlayModel: AudioBreaksDelegate {
         disarm()
         send(before)
         selectedTrack = min(selectedTrack, pattern.tracks.count - 1)
-        if !selectedIsSynth { showsMotion = false }
+        if !selectedIsSynth { motionOpen = false }
         // Back past an open or a new: this pattern is no longer the saved one's, so saving it
         // must not write over that. (Once the history is full the depth stops counting and this
         // can come early; the cost is a second saved copy, never a lost one.)

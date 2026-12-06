@@ -125,6 +125,10 @@ struct PlayView: View {
         if model.sceneIsWaiting {
             return "Scene \(PlayPattern.sceneNames[model.scene]) starts when the loop comes round"
         }
+        if model.selectedIsTexture, !model.isErasing, model.isRecording {
+            if model.isPlaying { return "Playing. Hold a finger on the surface to sound it, and move it to sweep" }
+            return "Hold a finger on the surface to start a loop"
+        }
         if model.showsMotion {
             if model.isErasing { return "Touch the surface to erase its motion, or Erase again to empty the layer" }
             if !model.isRecording { return "Record is off. The surface moves the sound and nothing is kept" }
