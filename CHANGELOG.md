@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create mode's ring answers the pads: each tap sends a ripple in the layer's colour from the tap's place on its layer's circle (the step it was written to, or with Record off where the loop is being heard), stronger for a harder tap, and a dot that sounds is brightest at once and fades over a quarter of a second with a halo round it, where it used to switch on and off. With Reduce Motion on there are no ripples. Ripples show while the loop is playing.
+
 - Create mode's pads answer a touch: a glow in the layer's colour blooms from where the finger landed and fades in about a fifth of a second, brighter the harder the pad was played, the pad throws its colour round itself for a touch and while the loop sounds it, and each touch is a light tap in the hand, firmer for a louder note.
 
 - Create mode's pads are tinted glass in the colour of the layer that has them: a pad with hits in the loop holds more of the colour, and one that is touched or sounding all of it. On iOS 26 and later the face is the system's glass, which also answers a touch; on iOS 18 it is a tinted material with a lit edge. The pads no longer use the accent colour.

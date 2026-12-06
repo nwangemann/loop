@@ -873,10 +873,16 @@ final class PlayModel: AudioBreaksDelegate {
         collectWhileRepeating()
     }
 
+    /// The taps the ring is still answering. Not observed: the ring reads it as it draws.
+    @ObservationIgnored let ringTaps = RingTaps()
+    /// The step the tap being handled was written to, if it was written.
+    @ObservationIgnored private var tapStep: Int?
+
     /// A finger came down on a pad: sound it now and write it to the step nearest what the
     /// player was hearing. The first tap of a stopped loop starts it, with that hit on step 0.
     /// `loudness` runs from 0 to 1.
     func padDown(_ pad: Int, loudness: Double = 0.8) {
+        defer { tapStep = nil }
         let notes = padNotes
         guard isRunning, notes.indices.contains(pad) else { return }
         if isErasing {
@@ -885,6 +891,8 @@ final class PlayModel: AudioBreaksDelegate {
             return
         }
         let track = UInt8(selectedTrack)
+        // Whichever way the pad is played from here, the ring answers the tap.
+        defer { ripple(loudness: loudness) }
         let velocity = UInt8(70 + (min(max(loudness, 0), 1) * 57).rounded())
         let hit = Hit(note: notes[pad], velocity: velocity)
         if arp.isOn {
@@ -916,6 +924,7 @@ final class PlayModel: AudioBreaksDelegate {
         } else {
             step = 0
         }
+        tapStep = step
         held[pad] = Held(track: selectedTrack, note: hit.note, step: step, since: audio.now())
         history.remember(pattern)
         pattern = pattern.adding(hit, track: selectedTrack, step: step)
@@ -927,6 +936,14 @@ final class PlayModel: AudioBreaksDelegate {
             isPlaying = true
             renderer.send(.setPlaying(true))
         }
+    }
+
+    /// Put a ripple on the ring for a tap on the pads' layer: on the step the tap was written
+    /// to, or with nothing written where the loop is being heard.
+    private func ripple(loudness: Double) {
+        let timing = pattern.timing
+        let frame = tapStep.map { Double(timing.triggerFrame($0)) } ?? (isPlaying ? heardFrame() ?? 0 : 0)
+        ringTaps.add(layer: selectedTrack, fraction: frame / Double(max(1, timing.loopFrames)), loudness: loudness)
     }
 
     /// The finger lifted. Drums ring out by themselves; a held synth note lets go, and the note
