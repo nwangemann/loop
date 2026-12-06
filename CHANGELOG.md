@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Play mode's engine, in LoopCore, can play a recorded loop under a pattern, one pass of the audio to one pass of the pattern at any tempo (`PlayEngine.setBacking`, `PlayRenderer.loadBacking`).
+- Play mode's backing loop: "Backing loop" in the pattern menu lists the loops saved in Listen, and a tap puts one under the pattern. The pattern takes the length and the exact tempo that make one pass as long as the loop, the pads take the loop's key, and an empty pattern takes its meter; tempo, length and meter then stand still until the loop is removed. The loop has its own volume and mute, starts and stops with the pattern, and is saved with it (by reference: the audio stays in the library, and a pattern whose loop has been deleted opens without one and says so). "Read it in Listen" reads the pattern and the loop together. Saved patterns are now format version 7; older ones open as they were. In LoopCore the engine plays one pass of the audio to one pass of the pattern at any tempo (`PlayEngine.setBacking`, `PlayRenderer.loadBacking`).
 
 - Play mode's transpose: a synth layer's settings have a Transpose stepper, up to an octave either way in semitones. It moves what the layer sounds, at once and while the loop plays; the notes written in the loop are untouched, so setting it back to 0 gives the part back. The pads are named for what is heard. Saved patterns are now format version 6; older ones open as they were.
 

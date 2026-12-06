@@ -11,16 +11,22 @@ public enum PlayBounce {
     ///
     /// A pattern with reverb is played through the same reverb unit the app plays through, by
     /// an audio engine rendering offline; without, the samples are the play engine's own.
-    public static func render(_ pattern: PlayPattern, passes: Int? = nil) -> Audio {
+    ///
+    /// `backing` is the audio of the pattern's backing loop, which the pattern only names; with
+    /// it the bounce is the pattern over the loop, as it is heard, and without it the pattern alone.
+    public static func render(_ pattern: PlayPattern, passes: Int? = nil, backing: [Float] = []) -> Audio {
         let passes = max(1, passes ?? (pattern.hasEcho ? 3 : 2))
-        if pattern.fx.reverb > 0, let audio = try? throughReverb(pattern, passes: passes, amount: pattern.fx.reverb) {
+        if pattern.fx.reverb > 0,
+            let audio = try? throughReverb(pattern, passes: passes, amount: pattern.fx.reverb, backing: backing)
+        {
             return audio
         }
-        return dry(pattern, passes: passes)
+        return dry(pattern, passes: passes, backing: backing)
     }
 
-    static func dry(_ pattern: PlayPattern, passes: Int) -> Audio {
+    static func dry(_ pattern: PlayPattern, passes: Int, backing: [Float] = []) -> Audio {
         var engine = PlayEngine(pattern: pattern)
+        if pattern.backing != nil { engine.setBacking(backing) }
         engine.apply(.setPlaying(true))
         let frames = engine.timing.loopFrames
         let chunk = 4096
@@ -56,8 +62,9 @@ public enum PlayBounce {
     /// The pattern through its node and a reverb unit, straight to the output (a mixer would
     /// change the level), rendered as fast as it goes. The reverb's own tail wraps as the
     /// pattern's does, since the last pass hears the pass before it.
-    static func throughReverb(_ pattern: PlayPattern, passes: Int, amount: Float) throws -> Audio {
+    static func throughReverb(_ pattern: PlayPattern, passes: Int, amount: Float, backing: [Float] = []) throws -> Audio {
         let renderer = PlayRenderer(pattern: pattern)
+        if pattern.backing != nil { renderer.loadBacking(backing) }
         renderer.send(.setPlaying(true))
         let frames = pattern.timing.loopFrames
         let chunk = 4096

@@ -1,3 +1,5 @@
+import Foundation
+
 /// How a bar divides: beats in the bar, and grid steps in each beat. The tempo counts the beat,
 /// so 6/8 is two beats of six steps (the dotted quarter) and 7/8 is seven beats of two.
 public struct Meter: Sendable, Codable, Equatable {
@@ -149,6 +151,22 @@ public struct PlayPattern: Sendable, Codable, Equatable {
         }
     }
 
+    /// A recorded loop from the library that plays under the pattern. The pattern holds which
+    /// loop and how loud; the audio stays in the library, and whoever plays the pattern loads it.
+    public struct Backing: Sendable, Codable, Equatable {
+        /// The saved loop's id in the library.
+        public var loop: UUID
+        /// 0 to 1.
+        public var volume: Float
+        public var muted: Bool
+
+        public init(loop: UUID, volume: Float = 0.8, muted: Bool = false) {
+            self.loop = loop
+            self.volume = volume.isFinite ? min(max(volume, 0), 1) : 0.8
+            self.muted = muted
+        }
+    }
+
     /// The format of the saved JSON; raised when a field changes meaning.
     public var version = PlayPattern.currentVersion
     /// Beats a minute.
@@ -173,6 +191,9 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     /// The scene that is not on screen: a part for each layer, in the layers' order. Nil while
     /// the loop has one scene. The edits in `PlayScenes.swift` keep it in step with `tracks`.
     public var other: [Part]?
+    /// The recorded loop under the pattern; nil for none. While there is one, the tempo and
+    /// length are the ones that make a pass of the pattern as long as the loop (`backed`).
+    public var backing: Backing?
 
     /// An empty pattern with one drum layer. `bars` is cut down until the steps fit `maxSteps`.
     public init(tempo: Double = 100, meter: Meter = .fourFour, bars: Int = 1, swing: Double = 0) {

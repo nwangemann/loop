@@ -14,6 +14,8 @@ final class PlayModel: AudioBreaksDelegate {
     private var savedAs: PlayPattern?
     /// Something went wrong that the player should know; said on screen until the next edit.
     private(set) var notice: String?
+    /// The name of the loop that plays under the pattern, when one does.
+    private(set) var backingTitle: String?
     let library: LoopLibrary?
     /// The loop is going round. It keeps its place through a break in the audio.
     private(set) var isPlaying = false
@@ -87,6 +89,9 @@ final class PlayModel: AudioBreaksDelegate {
     /// How deep the history was just after a pattern was opened or a new one started. An undo
     /// that goes below it brings back the pattern from before, which is not the saved one.
     @ObservationIgnored private var replacedAt: Int?
+    /// The backing loop the engine holds, and its audio, which the bounce needs too.
+    @ObservationIgnored private var backingLoaded: UUID?
+    @ObservationIgnored private(set) var backingSamples: [Float] = []
     @ObservationIgnored private var analyzer: LoopAnalyzer?
     @ObservationIgnored private let renderer: PlayRenderer
     @ObservationIgnored private let audio: PlayAudio
@@ -113,6 +118,7 @@ final class PlayModel: AudioBreaksDelegate {
         let renderer = PlayRenderer(pattern: pattern)
         self.renderer = renderer
         audio = PlayAudio(renderer: renderer, mutesPlayback: mutesPlayback, reverb: pattern.fx.reverb)
+        loadBacking()
     }
 
     /// Start the audio when the screen first appears. After a failure, tries again.
@@ -166,6 +172,7 @@ final class PlayModel: AudioBreaksDelegate {
         guard isSuspended else { return }
         isSuspended = false
         isPaused = false
+        checkBacking()
         if needsRebuild { rebuild() } else { audioReturned() }
     }
 
@@ -204,6 +211,74 @@ final class PlayModel: AudioBreaksDelegate {
         // A layer that is gone takes its repeat with it, as it does in the engine.
         for track in new.tracks.count..<arps.count where arps[track] != Arp() { arps[track] = Arp() }
         patternChanged()
+        loadBacking()
+    }
+
+    // MARK: Backing loop
+
+    /// A recorded loop plays under the pattern, which is held to its length: the tempo, the
+    /// bars and the meter cannot change until the loop is taken away.
+    var isBacked: Bool { pattern.backing != nil }
+
+    /// Put a saved loop under the pattern: the pattern takes the length and tempo that make a
+    /// pass as long as the loop, and the pads its key, if it was read. One undo takes it back.
+    func setBacking(_ loop: SavedLoop) {
+        guard pattern.backing?.loop != loop.id else { return }
+        // The reading counts beats; the tempo that was read may be double or half of them.
+        let tempo = loop.beats.map { Double($0) * 60 / loop.duration } ?? loop.tempo
+        var new = pattern.backed(by: loop.id, seconds: loop.duration, tempo: tempo, beatsPerBar: loop.beatsPerBar)
+        guard new.backing != nil else { return }
+        if let key = keyNames.first(where: { $0.name == loop.keyName }) {
+            new = new.withKey(tonic: key.tonic, mode: key.mode)
+        }
+        releaseHeld()
+        apply(new)
+    }
+
+    func removeBacking() { apply(pattern.withBacking(nil)) }
+
+    func setBackingVolume(_ volume: Float) {
+        guard var backing = pattern.backing else { return }
+        backing = PlayPattern.Backing(loop: backing.loop, volume: volume, muted: backing.muted)
+        apply(pattern.withBacking(backing), run: "backing volume")
+    }
+
+    func toggleBackingMute() {
+        guard var backing = pattern.backing else { return }
+        backing.muted.toggle()
+        apply(pattern.withBacking(backing))
+    }
+
+    /// Bring the engine's audio to the loop the pattern names: read it from the library when
+    /// it is another than the one loaded, and let it go when the pattern names none. A loop
+    /// that is no longer in the library is taken off the pattern, with a word to say so.
+    private func loadBacking() {
+        guard pattern.backing?.loop != backingLoaded else { return }
+        guard let id = pattern.backing?.loop, let library, let loop = library.savedLoop(id),
+            let audio = try? library.audio(of: loop)
+        else {
+            if pattern.backing != nil {
+                pattern.backing = nil
+                notice = "The loop this pattern played over is no longer in the library."
+            }
+            backingLoaded = nil
+            backingTitle = nil
+            backingSamples = []
+            renderer.loadBacking([])
+            return
+        }
+        backingLoaded = id
+        backingTitle = loop.title
+        backingSamples = audio.samples
+        renderer.loadBacking(audio.samples)
+    }
+
+    /// The loop may have been deleted in Listen while this mode was away.
+    private func checkBacking() {
+        guard let id = pattern.backing?.loop, library?.savedLoop(id) == nil else { return }
+        // Not the loop the pattern names, so `loadBacking` looks for it again and finds none.
+        backingLoaded = nil
+        loadBacking()
     }
 
     // MARK: Saving
@@ -309,15 +384,25 @@ final class PlayModel: AudioBreaksDelegate {
         library?.saveWorking(WorkingPattern(pattern: pattern, saved: savedPattern?.id))
     }
 
-    func setTempo(_ tempo: Double) { apply(pattern.withTempo(tempo.rounded()), run: "tempo") }
+    /// The tempo, the length and the meter are a backing loop's while there is one.
+    func setTempo(_ tempo: Double) {
+        guard !isBacked else { return }
+        apply(pattern.withTempo(tempo.rounded()), run: "tempo")
+    }
 
     func setSwing(_ swing: Double) { apply(pattern.withSwing(swing), run: "swing") }
 
     /// Growing repeats the loop from its start; shrinking keeps the first bars.
-    func setBars(_ bars: Int) { apply(pattern.resized(bars: bars)) }
+    func setBars(_ bars: Int) {
+        guard !isBacked else { return }
+        apply(pattern.resized(bars: bars))
+    }
 
     /// Empties the loop: steps counted in one meter mean nothing in another.
-    func setMeter(_ meter: Meter) { apply(pattern.withMeter(meter)) }
+    func setMeter(_ meter: Meter) {
+        guard !isBacked else { return }
+        apply(pattern.withMeter(meter))
+    }
 
     func toggleMetronome() {
         metronomeOn.toggle()

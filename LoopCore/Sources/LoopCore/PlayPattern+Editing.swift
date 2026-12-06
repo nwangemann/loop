@@ -1,3 +1,5 @@
+import Foundation
+
 /// Edits to a pattern. Each returns a new pattern and leaves the old one as it was, so the old
 /// one is the undo. An edit that names a track or step the pattern does not have changes nothing.
 extension PlayPattern {
@@ -130,6 +132,7 @@ extension PlayPattern {
         pattern.tonic = tonic
         pattern.mode = mode
         pattern.effects = effects
+        pattern.backing = backing
         pattern.tracks = tracks.map { track in
             var track = track
             track.steps = Array(repeating: [], count: pattern.stepCount)
@@ -219,6 +222,46 @@ extension PlayPattern {
         return pattern
     }
 
+    /// The pattern with a recorded loop under it, or with `nil` without. The tempo and length
+    /// are left as they are: `backed` fits them to a loop.
+    public func withBacking(_ backing: Backing?) -> PlayPattern {
+        var pattern = self
+        pattern.backing = backing
+        return pattern
+    }
+
+    /// The pattern fitted to a recorded loop and playing over it: of the lengths the meter
+    /// allows, the one whose tempo comes nearest the loop's own, at exactly the tempo that makes
+    /// a pass of the pattern as long as the loop. An empty pattern also takes the loop's meter
+    /// when that is three, four or five beats in a bar; one with hits keeps its own, since a
+    /// change of meter would empty it.
+    ///
+    /// `seconds` is the loop's length, `tempo` its beats a minute as it was read (nil to go by
+    /// the pattern's), `beatsPerBar` its meter as it was read (nil to keep the pattern's).
+    public func backed(by loop: UUID, seconds: Double, tempo loopTempo: Double? = nil, beatsPerBar: Int? = nil) -> PlayPattern {
+        guard seconds.isFinite, seconds > 0 else { return self }
+        var pattern = self
+        if isEmpty, let beatsPerBar, beatsPerBar != meter.beatsPerBar || meter.stepsPerBeat != 4,
+            let meter = [Meter.threeFour, .fourFour, .fiveFour].first(where: { $0.beatsPerBar == beatsPerBar })
+        {
+            pattern = pattern.withMeter(meter)
+        }
+        let aim = loopTempo.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? tempo
+        let beats = Double(pattern.meter.beatsPerBar)
+        func fit(_ bars: Int) -> Double { Double(bars) * beats * 60 / seconds }
+        func distance(_ bars: Int) -> Double {
+            let exact = fit(bars)
+            // A tempo out of range is held to the range, and the loop then plays stretched:
+            // such a length is chosen only when none fits.
+            let outside = Self.tempoRange.contains(exact) ? 0.0 : 10
+            return abs(log2(exact / aim)) + outside
+        }
+        let bars = pattern.barChoices.min { distance($0) < distance($1) } ?? pattern.bars
+        pattern = pattern.resized(bars: bars).withTempo(fit(bars))
+        pattern.backing = Backing(loop: loop, volume: backing?.volume ?? 0.8)
+        return pattern
+    }
+
     public func withSwing(_ newSwing: Double) -> PlayPattern {
         var pattern = self
         pattern.swing = min(max(newSwing, Self.swingRange.lowerBound), Self.swingRange.upperBound)
@@ -285,6 +328,10 @@ extension PlayPattern {
         // new pattern has no second scene, the engine's is never played again and may stay.
         if new.other != nil, old.other != new.other { return nil }
         if old.tempo != new.tempo { commands.append(.setTempo(new.tempo)) }
+        // Which loop it is, is not the engine's to know: whoever plays the pattern loads it.
+        if let backing = new.backing, old.backing?.volume != backing.volume || old.backing?.muted != backing.muted {
+            commands.append(.setBacking(volume: backing.volume, muted: backing.muted))
+        }
         if old.swing != new.swing { commands.append(.setSwing(new.swing)) }
         // The reverb is not the engine's: whoever plays the pattern sets it on its own unit.
         if old.fx.echoSteps != new.fx.echoSteps || old.fx.echoFeedback != new.fx.echoFeedback {

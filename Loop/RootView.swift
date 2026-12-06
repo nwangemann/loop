@@ -76,8 +76,10 @@ struct RootView: View {
         guard !isBouncing, !play.pattern.sceneIsEmpty else { return }
         isBouncing = true
         let pattern = play.pattern
+        // With a loop under the pattern, Listen reads the two together, as they are heard.
+        let backing = play.backingSamples
         Task {
-            let audio = await Task.detached { PlayBounce.render(pattern) }.value
+            let audio = await Task.detached { PlayBounce.render(pattern, backing: backing) }.value
             isBouncing = false
             recorder.open(
                 audio: audio, beats: pattern.bars * pattern.meter.beatsPerBar, beatsPerBar: pattern.meter.beatsPerBar)

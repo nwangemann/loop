@@ -6,9 +6,10 @@ extension PlayPattern {
     /// 2 gave a hit its `chance` and `ratchet`, 3 gave a layer its `motion`, 4 gave a layer
     /// its `echo` and the pattern its `effects`, and 5 gave the pattern a second scene (`scene`
     /// and `other`), and 6 gave a synth layer its `transpose` (and `mode` the names of scales
-    /// that are not major or minor). A pattern from an earlier version has none of those keys,
-    /// reads as it always played, and is written back as version 6.
-    public static let currentVersion = 6
+    /// that are not major or minor), and 7 gave the pattern its `backing` (and a tempo
+    /// that need not be a whole number). A pattern from an earlier version has none of those
+    /// keys, reads as it always played, and is written back as version 7.
+    public static let currentVersion = 7
 
     public enum SavingError: Error, Equatable {
         /// Written by a later version of the app, in a format this one does not know.
@@ -40,6 +41,8 @@ extension PlayPattern {
         pattern.mode = mode
         // Decoding does not pass through `PlayEffects.init`, which holds each to its range.
         pattern = pattern.withEffects(fx)
+        // Decoding does not pass through `Backing.init` either.
+        pattern.backing = backing.map { Backing(loop: $0.loop, volume: $0.volume, muted: $0.muted) }
         let count = pattern.stepCount
         var kept: [Track] = []
         for source in tracks.prefix(Self.maxTracks) {

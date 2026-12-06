@@ -113,7 +113,7 @@ import Testing
         }
         let old = try PlayPattern.decoded(from: json(version: 5, drums: "", synth: ""))
         #expect(old == plain)
-        #expect(old.version == 6)
+        #expect(old.version == PlayPattern.currentVersion)
         let damaged = try PlayPattern.decoded(from: json(version: 6, drums: #","transpose":4"#, synth: #","transpose":99"#))
         #expect(damaged.tracks[0].transpose == nil)
         #expect(damaged.tracks[1].transpose == 12)

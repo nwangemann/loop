@@ -144,4 +144,105 @@ import Testing
         }
         #expect(left.contains { abs($0) > 0.2 })
     }
+
+    // MARK: The pattern's side
+
+    private static let loop = UUID()
+
+    /// A four-bar loop at 96 gives four bars at 96; one that was read a little off the mark
+    /// gets the tempo that makes a pass exactly its length, not the round number.
+    @Test func aPatternTakesTheLoopsLengthAndTempo() {
+        let exact = PlayPattern().backed(by: Self.loop, seconds: 10, tempo: 96, beatsPerBar: 4)
+        #expect(exact.bars == 4)
+        #expect(exact.tempo == 96)
+        #expect(exact.backing == PlayPattern.Backing(loop: Self.loop))
+
+        let near = PlayPattern().backed(by: Self.loop, seconds: 10.07, tempo: 95, beatsPerBar: 4)
+        #expect(near.bars == 4)
+        #expect(abs(near.tempo - 16 * 60 / 10.07) < 1e-9)
+        #expect(abs(Double(near.timing.loopFrames) / PlayTiming.sampleRate - 10.07) < 0.001)
+    }
+
+    /// Three bars are not a length the pads have: the nearest in tempo that is, is taken, and
+    /// the loop still fills one pass.
+    @Test func aLengthThePadsDoNotHaveGoesToTheNearest() {
+        let pattern = PlayPattern().backed(by: Self.loop, seconds: 6, tempo: 120, beatsPerBar: 4)
+        #expect(pattern.bars == 4)
+        #expect(pattern.tempo == 160)
+        // A tempo out of range is not chosen while one in range will do.
+        let slow = PlayPattern().backed(by: Self.loop, seconds: 16, tempo: 30, beatsPerBar: 4)
+        #expect(slow.bars == 4)
+        #expect(slow.tempo == 60)
+    }
+
+    /// An empty pattern takes a waltz's meter; one with hits keeps its own and its hits.
+    @Test func theMeterFollowsOnlyAnEmptyPattern() {
+        let waltz = PlayPattern().backed(by: Self.loop, seconds: 6, tempo: 120, beatsPerBar: 3)
+        #expect(waltz.meter == .threeFour)
+        #expect(waltz.bars == 4)
+        #expect(waltz.tempo == 120)
+
+        let kept = PlayPattern().adding(Hit(note: 0), track: 0, step: 4)
+            .backed(by: Self.loop, seconds: 6, tempo: 120, beatsPerBar: 3)
+        #expect(kept.meter == .fourFour)
+        #expect(kept.tracks[0].hitCount == kept.bars)
+        // No reading at all: the pattern's own tempo is the aim.
+        let unread = PlayPattern(tempo: 100).backed(by: Self.loop, seconds: 4.8)
+        #expect(unread.bars == 2)
+        #expect(unread.tempo == 100)
+    }
+
+    /// The choice is saved with the pattern, comes back whole, and an older file has none.
+    @Test func theChoiceIsKeptWithThePattern() throws {
+        var pattern = PlayPattern().backed(by: Self.loop, seconds: 10.07, tempo: 95, beatsPerBar: 4)
+        pattern.backing?.muted = true
+        let back = try PlayPattern.decoded(from: pattern.encoded())
+        #expect(back == pattern)
+        #expect(back.version == 7)
+
+        var loud = pattern
+        loud.backing?.volume = 7
+        #expect(loud.validated().backing?.volume == 1)
+
+        let older = Data(#"{"version":6,"tempo":100,"meter":{"beatsPerBar":4,"stepsPerBeat":4},"bars":1,"swing":0,"tonic":0,"mode":"major","tracks":[]}"#.utf8)
+        #expect(try PlayPattern.decoded(from: older).backing == nil)
+        // A change of meter empties the loop but leaves it backed.
+        #expect(pattern.withMeter(.threeFour).backing == pattern.backing)
+        #expect(pattern.withBacking(nil).backing == nil)
+    }
+
+    /// Volume and mute reach a playing engine as a command; a pattern loaded whole brings them too.
+    @Test func volumeAndMuteGoByCommand() {
+        let old = PlayPattern(tempo: 120).withBacking(.init(loop: Self.loop, volume: 1))
+        var new = old
+        new.backing?.volume = 0.5
+        #expect(PlayPattern.commands(from: old, to: new) == [.setBacking(volume: 0.5, muted: false)])
+        #expect(PlayPattern.commands(from: old, to: old.withBacking(nil)) == [])
+
+        let loop = wave(96_000)
+        var commanded = PlayEngine(pattern: old)
+        commanded.setBacking(loop)
+        for command in PlayPattern.commands(from: old, to: new) ?? [] { commanded.apply(command) }
+        var loaded = PlayEngine(pattern: new)
+        loaded.setBacking(loop)
+        commanded.apply(.setPlaying(true))
+        loaded.apply(.setPlaying(true))
+        let first = played(&commanded, frames: 20_000)
+        #expect(first == played(&loaded, frames: 20_000))
+        #expect(abs(first[16_000] - loop[16_000] * Self.gain * 0.5) < 1e-4)
+    }
+
+    /// The bounce is the pattern over its loop when it is given the loop's audio.
+    @Test func theBounceHasTheLoopUnderIt() {
+        let pattern = PlayPattern(tempo: 120).withBacking(.init(loop: Self.loop, volume: 1))
+        let loop = wave(96_000)
+        let audio = PlayBounce.render(pattern, backing: loop)
+        #expect(audio.samples.count == 96_000)
+        for frame in stride(from: 100, to: 96_000, by: 997) {
+            #expect(abs(audio.samples[frame] - loop[frame] * Self.gain) < 1e-4)
+        }
+        #expect(PlayBounce.render(pattern).samples.allSatisfy { $0 == 0 })
+        // A pattern that names no loop is not given one.
+        #expect(PlayBounce.render(PlayPattern(tempo: 120), backing: loop).samples.allSatisfy { $0 == 0 })
+    }
 }

@@ -300,6 +300,13 @@ final class LoopLibrary {
         }
     }
 
+    /// The saved loop with this id, if it is still there.
+    func savedLoop(_ id: UUID) -> SavedLoop? {
+        var fetch = FetchDescriptor<SavedLoop>(predicate: #Predicate { $0.id == id })
+        fetch.fetchLimit = 1
+        return try? context.fetch(fetch).first
+    }
+
     /// The saved pattern with this id, if it is still there.
     func savedPattern(_ id: UUID) -> SavedPattern? {
         var fetch = FetchDescriptor<SavedPattern>(predicate: #Predicate { $0.id == id })

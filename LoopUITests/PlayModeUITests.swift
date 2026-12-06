@@ -31,6 +31,61 @@ final class PlayModeUITests: XCTestCase {
         expectThePlayheadToMove()
     }
 
+    /// A loop saved in Listen goes under a pattern: the pattern takes its length, tempo and
+    /// key and holds them, the loop has a mute of its own, and taking it away frees the pattern.
+    func testASavedLoopPlaysUnderAPattern() throws {
+        launch(in: "listen")
+        recordLoop()
+        app.buttons["key"].tap()
+        app.buttons["key-use-rival"].tap()
+        expect(element("key"), toRead: "A minor")
+        let save = app.buttons["save-loop"]
+        save.tap()
+        expect(save, toRead: "Saved")
+
+        choose("Play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        expect(element("tempo"), toRead: "100 BPM")
+        expect(element("bars"), toRead: "1 bar")
+        pick("Backing loop", from: "pattern-menu")
+        let row = element("backing-row-0")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("A minor"), row.label)
+        row.tap()
+
+        expect(element("tempo"), toRead: "120 BPM")
+        expect(element("bars"), toRead: "4 bars")
+        XCTAssertFalse(app.buttons["tempo"].isEnabled)
+        XCTAssertFalse(element("bars").isEnabled)
+        XCTAssertFalse(element("meter").isEnabled)
+        addLayer()
+        expect(element("play-key"), toRead: "A minor")
+
+        // The pattern plays over it as it does alone.
+        pad(0).tap()
+        expectTheLoopToMove()
+
+        pick("Backing loop: on", from: "pattern-menu")
+        XCTAssertTrue(element("backing-title").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("backing-row-0").value as? String, "Under the pattern")
+        let mute = app.switches["backing-mute"]
+        XCTAssertEqual(mute.value as? String, "0")
+        mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(mute.value as? String, "1")
+        app.buttons["backing-remove"].tap()
+        XCTAssertTrue(element("backing-title").waitForNonExistence(timeout: 5))
+        app.buttons["backing-done"].tap()
+
+        // The length and tempo stay where the loop put them, and can change again.
+        expect(element("tempo"), toRead: "120 BPM")
+        XCTAssertTrue(app.buttons["tempo"].isEnabled)
+        pick("2 bars", from: "bars")
+        expect(element("bars"), toRead: "2 bars")
+        app.buttons["undo"].tap()
+        app.buttons["undo"].tap()
+        XCTAssertFalse(app.buttons["tempo"].isEnabled)
+    }
+
     /// Starting in Play, Listen has never run; it starts when first shown and records.
     func testListenStartsAfterTheAppOpenedInPlay() throws {
         launch(in: "play")

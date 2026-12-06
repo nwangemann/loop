@@ -12,11 +12,14 @@ struct PlaySetup: View {
     @State private var pendingMeter: Meter?
     @State private var showsPatterns = false
     @State private var showsEffects = false
+    @State private var showsBacking = false
 
     var body: some View {
         let pattern = model.pattern
         HStack(spacing: 8) {
-            Button("\(Int(pattern.tempo)) BPM") { showsTempo = true }
+            // A backing loop sets the tempo, the length and the meter: the three stand still.
+            Button("\(Int(pattern.tempo.rounded())) BPM") { showsTempo = true }
+                .disabled(model.isBacked)
                 .accessibilityIdentifier("tempo")
                 .popover(isPresented: $showsTempo) {
                     TempoPanel(model: model)
@@ -30,6 +33,7 @@ struct PlaySetup: View {
             } label: {
                 Text(Self.barsName(pattern.bars))
             }
+            .disabled(model.isBacked)
             .accessibilityIdentifier("bars")
 
             Menu {
@@ -41,6 +45,7 @@ struct PlaySetup: View {
             } label: {
                 Text(pattern.meter.name)
             }
+            .disabled(model.isBacked)
             .accessibilityIdentifier("meter")
 
             Spacer(minLength: 0)
@@ -51,6 +56,9 @@ struct PlaySetup: View {
                     Button(model.isSaved ? "Saved" : "Save", systemImage: "square.and.arrow.down") { model.save() }
                         .disabled(model.isSaved || (model.pattern.isEmpty && model.savedPattern == nil))
                     Button("Patterns", systemImage: "list.bullet") { showsPatterns = true }
+                    Button(model.isBacked ? "Backing loop: on" : "Backing loop", systemImage: "waveform.badge.plus") {
+                        showsBacking = true
+                    }
                 }
                 Button("Read it in Listen", systemImage: "waveform") { readInListen() }
                     .disabled(model.pattern.sceneIsEmpty)
@@ -78,6 +86,12 @@ struct PlaySetup: View {
         .sheet(isPresented: $showsPatterns) {
             if let library = model.library {
                 PatternsList(model: model)
+                    .modelContainer(library.container)
+            }
+        }
+        .sheet(isPresented: $showsBacking) {
+            if let library = model.library {
+                BackingPicker(model: model)
                     .modelContainer(library.container)
             }
         }
@@ -161,7 +175,7 @@ private struct TempoPanel: View {
             HStack {
                 Button("Slower", systemImage: "minus") { model.setTempo(pattern.tempo - 1) }
                     .accessibilityIdentifier("tempo-down")
-                Text("\(Int(pattern.tempo)) BPM")
+                Text("\(Int(pattern.tempo.rounded())) BPM")
                     .font(.title3.monospacedDigit().weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("tempo-readout")

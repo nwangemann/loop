@@ -258,6 +258,10 @@ public struct PlayEngine: Sendable {
         echoSteps = pattern.fx.echoSteps
         echoFeedback = pattern.fx.echoFeedback
         timeEcho()
+        if let backing = pattern.backing {
+            backingGain = Self.backingCentre * backing.volume
+            backingMuted = backing.muted
+        }
 
         trackCount = min(pattern.tracks.count, Self.maxTracks)
         // A layer that is gone takes its repeat with it; one added later starts without.
