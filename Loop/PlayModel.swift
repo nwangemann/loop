@@ -92,6 +92,11 @@ final class PlayModel: AudioBreaksDelegate {
     /// The backing loop the engine holds, and its audio, which the bounce needs too.
     @ObservationIgnored private var backingLoaded: UUID?
     @ObservationIgnored private(set) var backingSamples: [Float] = []
+    /// The loop as it was recorded, from which every transposition is made.
+    @ObservationIgnored private var backingRecorded = Audio(samples: [], sampleRate: PlayTiming.sampleRate)
+    /// The semitones the engine's copy is moved by, or will be once the shift is worked out.
+    @ObservationIgnored private var backingAsked = 0
+    @ObservationIgnored private var pitching: Task<Void, Never>?
     @ObservationIgnored private var analyzer: LoopAnalyzer?
     @ObservationIgnored private let renderer: PlayRenderer
     @ObservationIgnored private let audio: PlayAudio
@@ -237,9 +242,17 @@ final class PlayModel: AudioBreaksDelegate {
 
     func removeBacking() { apply(pattern.withBacking(nil)) }
 
+    /// Move the backing loop up or down in semitones; the pads' key goes with it.
+    func setBackingTranspose(_ semitones: Int) {
+        guard isBacked else { return }
+        releaseHeld()
+        apply(pattern.withBackingTransposed(semitones), run: "backing transpose")
+    }
+
     func setBackingVolume(_ volume: Float) {
         guard var backing = pattern.backing else { return }
-        backing = PlayPattern.Backing(loop: backing.loop, volume: volume, muted: backing.muted)
+        backing = PlayPattern.Backing(
+            loop: backing.loop, volume: volume, muted: backing.muted, transpose: backing.transpose)
         apply(pattern.withBacking(backing), run: "backing volume")
     }
 
@@ -253,7 +266,7 @@ final class PlayModel: AudioBreaksDelegate {
     /// it is another than the one loaded, and let it go when the pattern names none. A loop
     /// that is no longer in the library is taken off the pattern, with a word to say so.
     private func loadBacking() {
-        guard pattern.backing?.loop != backingLoaded else { return }
+        guard pattern.backing?.loop != backingLoaded else { return pitchBacking() }
         guard let id = pattern.backing?.loop, let library, let loop = library.savedLoop(id),
             let audio = try? library.audio(of: loop)
         else {
@@ -264,13 +277,40 @@ final class PlayModel: AudioBreaksDelegate {
             backingLoaded = nil
             backingTitle = nil
             backingSamples = []
+            backingRecorded = Audio(samples: [], sampleRate: PlayTiming.sampleRate)
+            backingAsked = 0
+            pitching?.cancel()
             renderer.loadBacking([])
             return
         }
         backingLoaded = id
         backingTitle = loop.title
+        backingRecorded = audio
         backingSamples = audio.samples
+        backingAsked = 0
+        pitching?.cancel()
+        // A transposed loop is heard as recorded for the moment its shift takes to work out.
         renderer.loadBacking(audio.samples)
+        pitchBacking()
+    }
+
+    /// Bring the loop the engine holds to the pitch the pattern asks for. The shift is worked
+    /// out off the main thread, and the loop goes on at its old pitch meanwhile; a newer
+    /// request overtakes one still being worked out.
+    private func pitchBacking() {
+        let wanted = pattern.backing?.transpose ?? 0
+        guard pattern.backing != nil, wanted != backingAsked else { return }
+        backingAsked = wanted
+        pitching?.cancel()
+        let recorded = backingRecorded
+        pitching = Task { [weak self] in
+            let shifted = await Task.detached {
+                try? BackingPitch.shifted(recorded.samples, sampleRate: recorded.sampleRate, semitones: wanted)
+            }.value
+            guard let self, !Task.isCancelled, let shifted else { return }
+            self.backingSamples = shifted
+            self.renderer.loadBacking(shifted)
+        }
     }
 
     /// The loop may have been deleted in Listen while this mode was away.

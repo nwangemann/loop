@@ -159,11 +159,16 @@ public struct PlayPattern: Sendable, Codable, Equatable {
         /// 0 to 1.
         public var volume: Float
         public var muted: Bool
+        /// Semitones the loop sounds above (or below) where it was recorded, its length
+        /// unchanged; nil for none.
+        public var transpose: Int?
 
-        public init(loop: UUID, volume: Float = 0.8, muted: Bool = false) {
+        public init(loop: UUID, volume: Float = 0.8, muted: Bool = false, transpose: Int? = nil) {
             self.loop = loop
             self.volume = volume.isFinite ? min(max(volume, 0), 1) : 0.8
             self.muted = muted
+            let range = PlayPattern.transposeRange
+            self.transpose = transpose.flatMap { $0 == 0 ? nil : min(max($0, range.lowerBound), range.upperBound) }
         }
     }
 

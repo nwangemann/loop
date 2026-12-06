@@ -68,6 +68,22 @@ final class PlayModeUITests: XCTestCase {
         pick("Backing loop: on", from: "pattern-menu")
         XCTAssertTrue(element("backing-title").waitForExistence(timeout: 5))
         XCTAssertEqual(element("backing-row-0").value as? String, "Under the pattern")
+        // Up two semitones: the pads go from A minor to B minor with the loop, and back.
+        let transpose = element("backing-transpose")
+        XCTAssertEqual(transpose.value as? String, "None")
+        app.buttons["backing-transpose-Increment"].tap()
+        app.buttons["backing-transpose-Increment"].tap()
+        XCTAssertEqual(transpose.value as? String, "2 semitones up")
+        app.buttons["backing-done"].tap()
+        expect(element("play-key"), toRead: "B minor")
+        expectTheLoopToMove()
+        // The two presses are one undo.
+        app.buttons["undo"].tap()
+        expect(element("play-key"), toRead: "A minor")
+        pick("Backing loop: on", from: "pattern-menu")
+        XCTAssertTrue(transpose.waitForExistence(timeout: 5))
+        XCTAssertEqual(transpose.value as? String, "None")
+
         let mute = app.switches["backing-mute"]
         XCTAssertEqual(mute.value as? String, "0")
         mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()

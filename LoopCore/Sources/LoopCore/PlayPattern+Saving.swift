@@ -42,7 +42,7 @@ extension PlayPattern {
         // Decoding does not pass through `PlayEffects.init`, which holds each to its range.
         pattern = pattern.withEffects(fx)
         // Decoding does not pass through `Backing.init` either.
-        pattern.backing = backing.map { Backing(loop: $0.loop, volume: $0.volume, muted: $0.muted) }
+        pattern.backing = backing.map { Backing(loop: $0.loop, volume: $0.volume, muted: $0.muted, transpose: $0.transpose) }
         let count = pattern.stepCount
         var kept: [Track] = []
         for source in tracks.prefix(Self.maxTracks) {

@@ -230,6 +230,17 @@ extension PlayPattern {
         return pattern
     }
 
+    /// The pattern with its backing loop sounding `semitones` above where it was recorded, and
+    /// the pads' key moved by as much as the loop has moved, so they stay in key with it.
+    /// The notes in the loop of pads do not move. Nothing changes without a backing.
+    public func withBackingTransposed(_ semitones: Int) -> PlayPattern {
+        guard let backing else { return self }
+        let new = Backing(loop: backing.loop, volume: backing.volume, muted: backing.muted, transpose: semitones)
+        var pattern = withKey(tonic: tonic + (new.transpose ?? 0) - (backing.transpose ?? 0), mode: mode)
+        pattern.backing = new
+        return pattern
+    }
+
     /// The pattern fitted to a recorded loop and playing over it: of the lengths the meter
     /// allows, the one whose tempo comes nearest the loop's own, at exactly the tempo that makes
     /// a pass of the pattern as long as the loop. An empty pattern also takes the loop's meter

@@ -211,6 +211,25 @@ import Testing
         #expect(pattern.withBacking(nil).backing == nil)
     }
 
+    /// A transposed loop takes the pads' key with it, there and back, and is held to an octave.
+    @Test func transposingTheLoopMovesThePadsKey() throws {
+        let pattern = PlayPattern().backed(by: Self.loop, seconds: 8, tempo: 120).withKey(tonic: 9, mode: "minor")
+        let up = pattern.withBackingTransposed(5)
+        #expect(up.backing?.transpose == 5)
+        #expect(up.tonic == 2)
+        #expect(up.mode == "minor")
+        #expect(up.withBackingTransposed(-2).tonic == 7)
+        #expect(up.withBackingTransposed(0) == pattern)
+        #expect(pattern.withBackingTransposed(40).backing?.transpose == 12)
+        #expect(PlayPattern().withBackingTransposed(3) == PlayPattern())
+        #expect(try PlayPattern.decoded(from: up.encoded()) == up)
+        // It is not the engine's to do: no command, and no load.
+        #expect(PlayPattern.commands(from: pattern, to: up) == [])
+        var wild = up
+        wild.backing?.transpose = -99
+        #expect(wild.validated().backing?.transpose == -12)
+    }
+
     /// Volume and mute reach a playing engine as a command; a pattern loaded whole brings them too.
     @Test func volumeAndMuteGoByCommand() {
         let old = PlayPattern(tempo: 120).withBacking(.init(loop: Self.loop, volume: 1))

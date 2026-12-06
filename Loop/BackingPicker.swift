@@ -64,6 +64,20 @@ struct BackingPicker: View {
                 Image(systemName: "speaker.wave.3.fill")
             }
             .accessibilityIdentifier("backing-volume")
+            let semitones = backing.transpose ?? 0
+            Stepper(
+                value: Binding(get: { semitones }, set: { model.setBackingTranspose($0) }),
+                in: PlayPattern.transposeRange
+            ) {
+                LabeledContent("Transpose") {
+                    Text(semitones == 0 ? "0" : semitones > 0 ? "+\(semitones)" : "\(semitones)")
+                        .monospacedDigit()
+                }
+            }
+            .accessibilityValue(
+                semitones == 0
+                    ? "None" : "\(abs(semitones)) \(abs(semitones) == 1 ? "semitone" : "semitones") \(semitones > 0 ? "up" : "down")")
+            .accessibilityIdentifier("backing-transpose")
             Toggle("Mute", isOn: Binding(get: { backing.muted }, set: { _ in model.toggleBackingMute() }))
                 .accessibilityIdentifier("backing-mute")
             Button("Remove", systemImage: "minus.circle", role: .destructive) { model.removeBacking() }
