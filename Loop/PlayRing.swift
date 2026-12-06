@@ -1,7 +1,7 @@
 import LoopCore
 import SwiftUI
 
-/// The played loop as a circle, in the manner of the listen mode's ring: the loop's bars round
+/// The played loop as a circle, in the manner of Analyze mode's ring: the loop's bars round
 /// the outside with a dot that follows the audio, and inside it one ring of dots for each
 /// layer, a dot for every step that has a hit. 12 o'clock is the start; time runs clockwise.
 struct PlayRing: View {

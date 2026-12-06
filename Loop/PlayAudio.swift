@@ -1,7 +1,7 @@
 import AVFAudio
 import LoopCore
 
-/// The audio side of the play mode: an engine with a node that plays a `PlayRenderer`, and a
+/// The audio side of Create mode: an engine with a node that plays a `PlayRenderer`, and a
 /// reverb unit after it. It
 /// takes no input, so the session is playback only and the microphone is never asked for.
 @MainActor
@@ -88,7 +88,7 @@ final class PlayAudio {
     }
 
     /// Playback only, with a short buffer so a touch is heard quickly. Set on every start and
-    /// resume: the listen mode sets its own category while it has the screen.
+    /// resume: Analyze mode sets its own category while it has the screen.
     private func configureSession() throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playback)

@@ -40,7 +40,7 @@ extension PlayPattern {
     public var hasEcho: Bool { tracks.contains { ($0.echo ?? 0) > 0 } }
 }
 
-/// The play mode's reverb: a system reverb unit after the engine's node. The app plays through
+/// Create mode's reverb: a system reverb unit after the engine's node. The app plays through
 /// one and the bounce renders through one, set the same way, so an export sounds as the loop did.
 public enum PlayReverb {
     /// The unit's mix, in a hundred, with the reverb all the way up. The unit crossfades, so

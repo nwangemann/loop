@@ -75,7 +75,7 @@ final class LoopEngine {
     }
 
     /// Give the session this mode's category and make it active. Done on every start and
-    /// resume, not once: the play mode sets its own category while it has the screen.
+    /// resume, not once: Create mode sets its own category while it has the screen.
     private func configure(_ session: AVAudioSession) throws {
         switch source {
         case .demo:

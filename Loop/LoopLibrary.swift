@@ -76,7 +76,7 @@ final class SavedLoop {
     }
 }
 
-/// A pattern the player kept from the play mode. The pattern itself is JSON (`PlayPattern`,
+/// A pattern the player kept from Create mode. The pattern itself is JSON (`PlayPattern`,
 /// a few kilobytes); beside it is what the list shows without decoding it (ADR 0006).
 @Model
 final class SavedPattern {
@@ -115,7 +115,7 @@ final class SavedPattern {
     var title: String { LoopName.patternTitle(name: name, meter: meter, tempo: tempo) }
 }
 
-/// The play mode's pattern as it was when the app was last used, and the saved pattern it
+/// Create mode's pattern as it was when the app was last used, and the saved pattern it
 /// belongs to, if any.
 struct WorkingPattern: Codable {
     var pattern: PlayPattern
@@ -314,13 +314,13 @@ final class LoopLibrary {
         return try? context.fetch(fetch).first
     }
 
-    /// The file the play mode's pattern is kept in between launches. None with an in-memory
+    /// The file Create mode's pattern is kept in between launches. None with an in-memory
     /// store, so UI tests always start with an empty pattern and leave nothing behind.
     private var workingURL: URL? {
         inMemory ? nil : folder.appendingPathComponent("working-pattern.json")
     }
 
-    /// The pattern the play mode last held, or nil when there is none or it no longer reads.
+    /// The pattern Create mode last held, or nil when there is none or it no longer reads.
     func loadWorking() -> WorkingPattern? {
         guard let workingURL, let data = try? Data(contentsOf: workingURL) else { return nil }
         do {

@@ -1,23 +1,28 @@
 import LoopCore
 import SwiftUI
 
-/// The app's two modes. Listen records what is played into the microphone and names it; Play
-/// makes a loop from pads.
+/// The app's two modes, each a way into the theory of a loop. Analyze records what is played
+/// into the microphone and names its chords, key and tempo; Create builds a loop from drum and
+/// synth pads.
 enum AppMode: String, CaseIterable, Identifiable {
-    case listen, play
+    case analyze, create
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .listen: "Listen"
-        case .play: "Play"
+        case .analyze: "Analyze"
+        case .create: "Create"
         }
     }
 
-    /// The mode last used, or the one a launch argument names (`-mode play`).
+    /// The mode last used, or the one a launch argument names (`-mode create`). The names the
+    /// modes had before (`listen`, `play`) are still read, so a remembered mode is kept.
     static var stored: AppMode {
-        UserDefaults.standard.string(forKey: "mode").flatMap(AppMode.init) ?? .listen
+        switch UserDefaults.standard.string(forKey: "mode") {
+        case "create", "play": .create
+        default: .analyze
+        }
     }
 }
 
@@ -29,7 +34,7 @@ struct RootView: View {
     @State private var recorder: RecorderModel
     @State private var play: PlayModel
     @Environment(\.scenePhase) private var scenePhase
-    /// A pattern is being turned into audio for Listen.
+    /// A pattern is being turned into audio for Analyze.
     @State private var isBouncing = false
 
     /// Both modes keep what they save in one library.
@@ -50,8 +55,8 @@ struct RootView: View {
             .accessibilityIdentifier("mode-picker")
 
             switch mode {
-            case .listen: RecorderView(model: recorder)
-            case .play: PlayView(model: play, readInListen: readInListen)
+            case .analyze: RecorderView(model: recorder)
+            case .create: PlayView(model: play, readInAnalyze: readInAnalyze)
             }
         }
         .background(Color("Background").ignoresSafeArea())
@@ -70,29 +75,29 @@ struct RootView: View {
         }
     }
 
-    /// Turn Play's pattern into audio and give it to Listen as a loop, read at the tempo and
+    /// Turn Create's pattern into audio and give it to Analyze as a loop, read at the tempo and
     /// meter it was made in. The bounce is worked out off the main thread.
-    private func readInListen() {
+    private func readInAnalyze() {
         guard !isBouncing, !play.pattern.sceneIsEmpty else { return }
         isBouncing = true
         let pattern = play.pattern
-        // With a loop under the pattern, Listen reads the two together, as they are heard.
+        // With a loop under the pattern, Analyze reads the two together, as they are heard.
         let backing = play.backingSamples
         Task {
             let audio = await Task.detached { PlayBounce.render(pattern, backing: backing) }.value
             isBouncing = false
             recorder.open(
                 audio: audio, beats: pattern.bars * pattern.meter.beatsPerBar, beatsPerBar: pattern.meter.beatsPerBar)
-            mode = .listen
+            mode = .analyze
         }
     }
 
     private func suspend(_ mode: AppMode) {
         switch mode {
-        case .listen:
+        case .analyze:
             recorder.audioBroke()
             recorder.suspend()
-        case .play:
+        case .create:
             play.suspend()
         }
     }
@@ -100,8 +105,8 @@ struct RootView: View {
     /// A mode that has never been shown has nothing to resume: its screen starts it.
     private func resume(_ mode: AppMode) {
         switch mode {
-        case .listen: recorder.unsuspend()
-        case .play: play.unsuspend()
+        case .analyze: recorder.unsuspend()
+        case .create: play.unsuspend()
         }
     }
 }

@@ -2,7 +2,7 @@ import LoopCore
 import SwiftUI
 
 struct RecorderView: View {
-    /// Owned by `RootView`, so the loop is kept while the play mode has the screen.
+    /// Owned by `RootView`, so the loop is kept while Create mode has the screen.
     let model: RecorderModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showsLoops = false

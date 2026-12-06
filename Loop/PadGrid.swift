@@ -104,7 +104,7 @@ struct PadTools: View {
                 }
             }
             .pickerStyle(.menu)
-            .accessibilityIdentifier("play-scale")
+            .accessibilityIdentifier("create-scale")
             Section {
                 ForEach(model.keyNames.filter { $0.mode == model.pattern.mode }) { key in
                     Button(key.name) { model.setKey(key) }
@@ -119,7 +119,7 @@ struct PadTools: View {
             }
         }
         .accessibilityLabel(model.keyName)
-        .accessibilityIdentifier("play-key")
+        .accessibilityIdentifier("create-key")
 
         Button("Octave down", systemImage: "minus") { model.shiftOctave(by: -1) }
             .disabled(octave <= PlayPattern.octaveRange.lowerBound)

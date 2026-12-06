@@ -63,7 +63,7 @@ public actor LoopAnalyzer {
         return try JSONDecoder().decode([KeyName].self, from: json)
     }
 
-    /// Every scale the play mode's pads can be laid out in, each tonic with each of the seven
+    /// Every scale Create mode's pads can be laid out in, each tonic with each of the seven
     /// modes and the two pentatonics, major first and C first: its name as a key is named
     /// ("Eb dorian"), and its degrees.
     public func padKeys() throws -> [PadKey] {
@@ -78,7 +78,7 @@ public actor LoopAnalyzer {
         return keys
     }
 
-    /// The scale of a key, for the play mode's pads.
+    /// The scale of a key, for Create mode's pads.
     public func scale(tonic: Int, mode: String) throws -> PlayScale {
         context.exception = nil
         let result = core.invokeMethod("scale", withArguments: [tonic, mode])

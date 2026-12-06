@@ -4,15 +4,15 @@ import notify
 /// Drives the app the way a player does, with the demo input standing in for the microphone:
 /// record a loop, read what the app says about it, change the reading, clear it.
 @MainActor
-final class LoopFlowUITests: XCTestCase {
+final class AnalyzeModeUITests: XCTestCase {
     private var app: XCUIApplication!
 
     override func setUp() async throws {
         continueAfterFailure = false
         app = XCUIApplication()
         // Silent, so the Mac running the tests stays quiet; the loop still plays and moves.
-        // And in Listen, whatever mode an earlier run left saved.
-        app.launchArguments = ["-mutePlayback", "1", "-mode", "listen"]
+        // And in Analyze, whatever mode an earlier run left saved.
+        app.launchArguments = ["-mutePlayback", "1", "-mode", "analyze"]
     }
 
     func testRecordALoopReadItAndClearIt() throws {

@@ -44,7 +44,7 @@ public enum PlayCommand: Sendable, Equatable {
     case copyScene
 }
 
-/// The play mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
+/// Create mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
 ///
 /// It is a plain value with no audio framework in it, so tests render it to arrays. `apply` and
 /// `render` run on the audio thread and allocate nothing: every array is sized in `init` or

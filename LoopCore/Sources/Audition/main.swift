@@ -1,4 +1,4 @@
-// Writes the play mode's sounds as WAV files, to listen to without the app:
+// Writes Create mode's sounds as WAV files, to listen to without the app:
 //
 //     swift run --package-path LoopCore -c release Audition <folder>
 //

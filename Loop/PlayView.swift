@@ -1,18 +1,18 @@
 import LoopCore
 import SwiftUI
 
-/// The play mode's screen: a loop made by playing pads. The ring shows the loop going round
+/// Create mode's screen: a loop made by playing pads. The ring shows the loop going round
 /// with its hits on it, its centre starts and stops it, and the pads below play into it.
 struct PlayView: View {
     let model: PlayModel
-    /// Hand the pattern to Listen as a loop.
-    var readInListen: () -> Void = {}
+    /// Hand the pattern to Analyze as a loop.
+    var readInAnalyze: () -> Void = {}
     @Environment(\.scenePhase) private var scenePhase
     @State private var lights = PadLights()
 
     var body: some View {
         VStack(spacing: 0) {
-            PlaySetup(model: model, readInListen: readInListen)
+            PlaySetup(model: model, readInAnalyze: readInAnalyze)
             LayerStrip(model: model)
                 .padding(.top, 8)
             Spacer(minLength: 12)
@@ -27,7 +27,7 @@ struct PlayView: View {
                 .multilineTextAlignment(.center)
                 .frame(minHeight: 44)
                 .padding(.top, 12)
-                .accessibilityIdentifier("play-prompt")
+                .accessibilityIdentifier("create-prompt")
             Spacer(minLength: 12)
             PadTools(model: model)
                 .padding(.bottom, 10)
@@ -74,7 +74,7 @@ struct PlayView: View {
             }
             .buttonStyle(.plain)
             .sensoryFeedback(.impact, trigger: model.isPlaying)
-            .accessibilityIdentifier("play-transport")
+            .accessibilityIdentifier("create-transport")
             .accessibilityLabel(model.isPaused ? "Resume" : model.isPlaying ? "Stop" : "Play")
             .accessibilityValue(transportValue)
         }

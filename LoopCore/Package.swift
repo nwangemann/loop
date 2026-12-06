@@ -12,7 +12,7 @@ let package = Package(
             name: "LoopCore",
             resources: [.copy("Resources/loopcore.js")]
         ),
-        // Writes the play mode's sounds as WAV files (scripts/audition.sh). The app does not
+        // Writes Create mode's sounds as WAV files (scripts/audition.sh). The app does not
         // use it.
         .executableTarget(
             name: "Audition",

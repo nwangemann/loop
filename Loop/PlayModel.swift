@@ -132,7 +132,7 @@ final class PlayModel: AudioBreaksDelegate {
         do {
             try audio.start()
         } catch {
-            Log.audio.error("Play audio did not start: \(error, privacy: .public)")
+            Log.audio.error("Create audio did not start: \(error, privacy: .public)")
             failure = "The audio could not start. Close other audio apps and try again."
             return
         }
@@ -155,7 +155,7 @@ final class PlayModel: AudioBreaksDelegate {
             scales = Dictionary(names.map { ($0.id, $0.scale) }) { first, _ in first }
         } catch {
             // The drums need no theory; only the synth layers are lost.
-            Log.analysis.fault("Play mode could not load its scales: \(error, privacy: .public)")
+            Log.analysis.fault("Create mode could not load its scales: \(error, privacy: .public)")
         }
     }
 
@@ -313,7 +313,7 @@ final class PlayModel: AudioBreaksDelegate {
         }
     }
 
-    /// The loop may have been deleted in Listen while this mode was away.
+    /// The loop may have been deleted in Analyze while this mode was away.
     private func checkBacking() {
         guard let id = pattern.backing?.loop, library?.savedLoop(id) == nil else { return }
         // Not the loop the pattern names, so `loadBacking` looks for it again and finds none.
@@ -975,7 +975,7 @@ final class PlayModel: AudioBreaksDelegate {
         audio.suspend()
         isRunning = false
         isPaused = true
-        Log.audio.notice("Interruption ended without resume: play paused")
+        Log.audio.notice("Interruption ended without resume: Create paused")
     }
 
     func audioReturned() {
@@ -984,7 +984,7 @@ final class PlayModel: AudioBreaksDelegate {
             try audio.resume()
             failure = nil
         } catch {
-            Log.audio.error("Play audio did not restart: \(error, privacy: .public)")
+            Log.audio.error("Create audio did not restart: \(error, privacy: .public)")
             failure = "The audio could not start. Close other audio apps and try again."
         }
         isRunning = audio.isRunning
@@ -1004,9 +1004,9 @@ final class PlayModel: AudioBreaksDelegate {
         do {
             try audio.rebuild()
             failure = nil
-            Log.audio.notice("Play audio rebuilt after a media services reset")
+            Log.audio.notice("Create audio rebuilt after a media services reset")
         } catch {
-            Log.audio.error("Play audio did not rebuild: \(error, privacy: .public)")
+            Log.audio.error("Create audio did not rebuild: \(error, privacy: .public)")
             failure = "The audio could not start. Close other audio apps and try again."
         }
         isRunning = audio.isRunning
