@@ -224,6 +224,17 @@ private struct Pad: View {
     let up: () -> Void
 
     @State private var isDown = false
+    /// Counts the touches, so each one sets off the glow and the tap that is felt.
+    @State private var touches = 0
+    /// Where the last touch landed, and how hard from 0 to 1: the glow starts there, as bright.
+    @State private var touchPoint = UnitPoint.center
+    @State private var touchLoudness = 0.8
+
+    private static let shape = RoundedRectangle(cornerRadius: 14)
+    /// The glow is there almost at once and gone in a fifth of a second.
+    private static func glowAnimation(_ phase: Double) -> Animation {
+        phase > 0 ? .linear(duration: 0.03) : .easeOut(duration: 0.22)
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -245,7 +256,12 @@ private struct Pad: View {
                             isDown = true
                             // Phones do not feel pressure: nearer the top of the pad is louder.
                             let height = max(1, proxy.size.height)
-                            down(1 - min(max(touch.startLocation.y / height, 0), 1))
+                            let loudness = 1 - min(max(touch.startLocation.y / height, 0), 1)
+                            touchPoint = UnitPoint(
+                                x: min(max(touch.startLocation.x / max(1, proxy.size.width), 0), 1), y: 1 - loudness)
+                            touchLoudness = loudness
+                            touches += 1
+                            down(loudness)
                         }
                         .onEnded { _ in
                             isDown = false
@@ -254,6 +270,34 @@ private struct Pad: View {
                 )
                 // A pad with hits in the loop holds more of the colour; one sounding, all of it.
                 .modifier(PadSurface(tint: tint, strength: isDown || isLit ? 0.9 : hits > 0 ? 0.45 : 0.2))
+                // A touch blooms from where the finger landed, brighter the harder it played.
+                .overlay {
+                    RadialGradient(
+                        colors: [.white.opacity(0.75), tint, tint.opacity(0)], center: touchPoint, startRadius: 0,
+                        endRadius: 80
+                    )
+                    .clipShape(Self.shape)
+                    .allowsHitTesting(false)
+                    .phaseAnimator([0.0, 1.0], trigger: touches) { glow, phase in
+                        glow.opacity(phase * (0.5 + 0.5 * touchLoudness))
+                    } animation: {
+                        Self.glowAnimation($0)
+                    }
+                }
+                // And the pad throws its colour round itself: for a touch, and while it sounds.
+                .background {
+                    Self.shape.fill(tint)
+                        .blur(radius: 12)
+                        .phaseAnimator([0.0, 1.0], trigger: touches) { halo, phase in
+                            halo.opacity(max(phase * (0.4 + 0.4 * touchLoudness), isLit ? 0.45 : 0))
+                        } animation: {
+                            Self.glowAnimation($0)
+                        }
+                        .animation(.easeOut(duration: 0.2), value: isLit)
+                }
+                .sensoryFeedback(trigger: touches) { _, _ in
+                    .impact(weight: .light, intensity: 0.4 + 0.6 * touchLoudness)
+                }
         }
         .frame(height: 84)
         // The name is fixed in a pad of fixed size.
