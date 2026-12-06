@@ -161,6 +161,8 @@ private struct LayerSettings: View {
             }
             .padding(16)
             .frame(width: 300)
+            // The toggle, the sliders and the buttons in the layer's colour, as its chip.
+            .tint(model.pattern.layerTints[layer].color)
         }
     }
 }
