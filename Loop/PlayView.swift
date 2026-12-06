@@ -51,13 +51,13 @@ struct PlayView: View {
             if model.isPlaying, model.isRunning {
                 TimelineView(.animation(minimumInterval: 1.0 / 60, paused: scenePhase != .active)) { _ in
                     let heard = model.heardFrame()
-                    PlayRing(pattern: model.pattern, heardFrame: heard)
+                    PlayRing(pattern: model.pattern, selected: model.selectedTrack, heardFrame: heard)
                         .onChange(of: lit(at: heard), initial: true) { _, mask in lights.lit = mask }
                         .onChange(of: beat(at: heard), initial: true) { _, beat in lights.beat = beat }
                         .onChange(of: motion(at: heard), initial: true) { _, motion in lights.motion = motion }
                 }
             } else {
-                PlayRing(pattern: model.pattern, heardFrame: nil)
+                PlayRing(pattern: model.pattern, selected: model.selectedTrack, heardFrame: nil)
                     .onAppear {
                         lights.lit = 0
                         lights.beat = nil

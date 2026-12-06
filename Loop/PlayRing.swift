@@ -4,8 +4,12 @@ import SwiftUI
 /// The played loop as a circle, in the manner of Analyze mode's ring: the loop's bars round
 /// the outside with a dot that follows the audio, and inside it one ring of dots for each
 /// layer, a dot for every step that has a hit. 12 o'clock is the start; time runs clockwise.
+/// A layer's dots are in its colour (`LayerPalette`): strongest for the layer that has the pads,
+/// fainter for the others, faintest for a muted one, and bright for a moment as each sounds.
 struct PlayRing: View {
     let pattern: PlayPattern
+    /// The layer that has the pads.
+    let selected: Int
     /// Frames into the loop of what is being heard, or nil while the loop is stopped.
     let heardFrame: Double?
 
@@ -39,18 +43,29 @@ struct PlayRing: View {
                 }
             }
 
-            for (layer, steps) in pattern.tracks.map(\.steps).enumerated() {
+            let tints = pattern.layerTints
+            for (layer, track) in pattern.tracks.enumerated() {
                 let radius = Self.layerRadius - CGFloat(layer) * Self.layerStep
-                for (step, hits) in steps.enumerated() where !hits.isEmpty {
+                let colour = tints[layer].color
+                let rest = colour.opacity(track.muted ? 0.22 : layer == selected ? 0.95 : 0.6)
+                if layer == selected {
+                    // A faint line where the pads' layer goes round, there before its first hit.
+                    let guide = Path {
+                        $0.addArc(center: centre, radius: radius, startAngle: .zero, endAngle: .degrees(360), clockwise: false)
+                    }
+                    context.stroke(guide, with: .color(colour.opacity(0.3)), lineWidth: 1)
+                }
+                for (step, hits) in track.steps.enumerated() where !hits.isEmpty {
                     let frame = Double(timing.triggerFrame(step))
                     var since = (heardFrame ?? -1) - frame
                     if heardFrame != nil, since < 0 { since += length }
-                    let lit = heardFrame != nil && since >= 0 && since < Self.litFrames
+                    // A muted layer is not heard, so its dots do not light.
+                    let lit = heardFrame != nil && !track.muted && since >= 0 && since < Self.litFrames
                     let dot = Self.point(centre, radius, Self.angle(frame / length))
                     let half: CGFloat = lit ? 5 : 3.5
                     context.fill(
                         Path(ellipseIn: CGRect(x: dot.x - half, y: dot.y - half, width: 2 * half, height: 2 * half)),
-                        with: .color(lit ? .accentColor : Color.primary.opacity(0.55)))
+                        with: .color(lit ? colour : rest))
                 }
             }
 

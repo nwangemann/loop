@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create mode's ring is in the layers' colours: a layer's dots are the colour of its chip, strongest for the layer that has the pads, fainter for the others and faintest for a muted layer, and each brightens in its own colour as it sounds. A muted layer's dots no longer light. A faint line marks where the pads' layer goes round, before its first hit.
+
 - Create mode's layers have colours. A layer's chip carries the colour of its sound's family: drums amber, bass blue, keys violet, lead magenta, pad green, texture cyan, so a bass is blue in whichever layer it sits. A second layer of the same family takes a shade nearer the text colour. The accent colour now marks only the transport, Record and Erase.
 
 - The modes are renamed, and the app is described as what it now is: a loop-based sandbox for exploring music theory, by analysing recorded loops and by building loops from pads. Listen is now **Analyze** and Play is now **Create**, on the mode switch, in "Read it in Analyze" and throughout the documentation; the entries below use the new names. The launch argument is `-mode analyze` or `-mode create`, and a mode remembered under its old name still opens. `ui-test.sh` takes `analyze` or `create`, the UI test classes are `AnalyzeModeUITests` and `CreateModeUITests`, and Create's accessibility identifiers begin `create-`. The microphone prompt says that Analyze records while it is on screen. Create's types in the code keep the prefix `Play…`.
