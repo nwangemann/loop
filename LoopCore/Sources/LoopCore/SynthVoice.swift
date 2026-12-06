@@ -2,7 +2,9 @@ import Foundation
 
 /// One synth sound as numbers: an oscillator (optionally doubled a few cents apart, optionally
 /// with a second an octave away) through a low-pass filter that opens with each note, shaped by
-/// an attack, decay, sustain and release.
+/// an attack, decay, sustain and release. With `fmRatio` set the oscillator is instead a sine
+/// whose phase a second sine moves (two-operator FM): bells and electric pianos, which the
+/// filter cannot make from a saw.
 public struct SynthPatch: Sendable, Equatable {
     public enum Wave: Sendable, Equatable {
         case saw, square, triangle, sine
@@ -17,6 +19,17 @@ public struct SynthPatch: Sendable, Equatable {
     public var extraWave = Wave.sine
     public var extraOctave = -1
     public var extraLevel = 0.0
+    /// The modulating sine's frequency as a multiple of the note's; above 0 the main oscillator
+    /// is FM and `wave` and `detuneCents` are not used. Whole numbers are harmonic (a reed, a
+    /// tine); others are not (a bell).
+    public var fmRatio = 0.0
+    /// How far the modulator moves the carrier's phase at the note's start, in radians: the
+    /// brightness. A softer note gets less, and a high note is held to what fits under half the
+    /// sample rate.
+    public var fmIndex = 0.0
+    /// Seconds for the index to fall from `fmIndex` towards `fmSustain` of it (0 to 1).
+    public var fmDecay = 0.2
+    public var fmSustain = 0.0
     /// The filter's resting cutoff in Hz, and its resonance.
     public var cutoff = 2000.0
     public var q = 0.7
@@ -56,6 +69,12 @@ public struct SynthPatch: Sendable, Equatable {
         SynthPatch(
             name: "Strings", wave: .saw, detuneCents: 18, cutoff: 2800, q: 0.6, filterOctaves: 0.3,
             filterDecay: 0.8, attack: 0.15, decay: 0.4, sustain: 0.85, release: 0.5, level: 0.3),
+        SynthPatch(
+            name: "E-piano", fmRatio: 1, fmIndex: 1.6, fmDecay: 0.15, fmSustain: 0.2, cutoff: 9000, q: 0.7,
+            attack: 0.002, decay: 0.9, sustain: 0.15, release: 0.25, level: 0.4),
+        SynthPatch(
+            name: "Bell", fmRatio: 3.5, fmIndex: 2, fmDecay: 0.25, fmSustain: 0.1, cutoff: 12_000, q: 0.7,
+            attack: 0.001, decay: 1.4, sustain: 0, release: 0.9, level: 0.35),
     ]
 }
 
@@ -90,6 +109,10 @@ public struct SynthVoice: Sendable {
     private let releaseRate: Double
     private let filterRate: Double
     private let chokeCoefficient: Double
+    private let fmRatio: Double
+    private let fmIndex: Double
+    private let fmSustain: Double
+    private let fmRate: Double
 
     public private(set) var isSounding = false
     /// The MIDI note sounding, or last sounded.
@@ -107,6 +130,11 @@ public struct SynthVoice: Sendable {
     private var phase = 0.0
     private var detunedPhase = 0.0
     private var extraPhase = 0.0
+    private var modulatorPhase = 0.0
+    /// The note's own index: the patch's, less for a soft note, and held under the sample rate.
+    private var index = 0.0
+    /// 1 at the note's start, falling to 0: how far the index is above its sustain.
+    private var indexEnvelope = 0.0
     private var stage = Stage.attack
     private var amplitude = 0.0
     /// 1 at the note's start, falling to 0: how far the filter is open above rest.
@@ -127,7 +155,10 @@ public struct SynthVoice: Sendable {
         self.sampleRate = sampleRate
         wave = patch.wave
         extraWave = patch.extraWave
-        detuneRatio = patch.detuneCents > 0 ? pow(2, patch.detuneCents / 2400) : 0
+        fmRatio = max(0, patch.fmRatio)
+        fmIndex = max(0, patch.fmIndex)
+        fmSustain = min(max(patch.fmSustain, 0), 1)
+        detuneRatio = patch.detuneCents > 0 && patch.fmRatio <= 0 ? pow(2, patch.detuneCents / 2400) : 0
         extraLevel = max(0, patch.extraLevel)
         extraRatio = pow(2, Double(patch.extraOctave))
         mixScale = 1 / (1 + extraLevel)
@@ -141,6 +172,7 @@ public struct SynthVoice: Sendable {
         decayRate = rate(patch.decay)
         releaseRate = rate(patch.release)
         filterRate = rate(patch.filterDecay)
+        fmRate = rate(patch.fmDecay)
         chokeCoefficient = exp(-1 / (Self.chokeSeconds * sampleRate))
         filter = PlayFilter(mode: .lowPass, cutoff: patch.cutoff, q: patch.q, sampleRate: sampleRate)
     }
@@ -159,6 +191,14 @@ public struct SynthVoice: Sendable {
         phase = 0
         detunedPhase = 0
         extraPhase = 0
+        modulatorPhase = 0
+        if fmRatio > 0 {
+            // The sidebands that matter reach `index + 1` modulator frequencies above the note.
+            // Keep them under 0.45 of the sample rate, so a high note is plainer, not aliased.
+            let room = (0.45 / step - 1) / fmRatio - 1
+            index = min(fmIndex * (0.5 + 0.5 * gain), max(room, 0))
+        }
+        indexEnvelope = 1
         stage = .attack
         amplitude = 0
         filterEnvelope = 1
@@ -193,6 +233,9 @@ public struct SynthVoice: Sendable {
         let step = detuned ? step / detuneRatio : step
         let detunedStep = self.step * detuneRatio
         let extraStep = self.step * extraRatio
+        let isFM = fmRatio > 0
+        let modulatorStep = self.step * fmRatio
+        let index = index, fmSustain = fmSustain, fmRate = fmRate
         let scale = level * gain * mixScale
         var frame = 0
         while frame < count {
@@ -215,7 +258,16 @@ public struct SynthVoice: Sendable {
                 filter.tune(cutoff: cutoff * pow(2, octaves), q: sharper, sampleRate: sampleRate)
             }
 
-            var sample = Self.oscillator(wave, phase, step)
+            var sample: Double
+            if isFM {
+                let depth = index * (fmSustain + (1 - fmSustain) * indexEnvelope)
+                sample = sin(2 * .pi * phase + depth * sin(2 * .pi * modulatorPhase))
+                modulatorPhase += modulatorStep
+                if modulatorPhase >= 1 { modulatorPhase -= 1 }
+                indexEnvelope -= indexEnvelope * fmRate
+            } else {
+                sample = Self.oscillator(wave, phase, step)
+            }
             phase += step
             if phase >= 1 { phase -= 1 }
             if detuned {

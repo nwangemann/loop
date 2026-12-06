@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's synth has an FM voice: a sine whose phase a second sine moves, brightest at the start of a note and when the pad is hit hard. Two sounds use it, E-piano and Bell, making ten. A high note gets less of it, so it does not alias.
+
 - Play mode has more sounds. The drums have three kits (Classic, Tight, Deep), chosen under "Kit" in the drum layer's settings; every kit keeps the pads in the same order, so a loop still makes sense on another kit. Synth layers have three more sounds (Sub, Organ, Strings), eight in all, and "Sound" is now a menu. All are parameter tables for the same two voices; saved patterns are unchanged.
 
 - Play mode's scenes: a loop holds two, A and B, changed with the button beside the ring. A scene is every layer's steps and motion; tempo, meter, length, key, the layers' sounds and the effects are the loop's and shared. B starts as a copy of A. The screen changes at once, and the pads, the step editor, the motion surface, Erase and "Read it in Listen" all work on the scene on screen; a loop that is going round changes on the first frame of its next pass, and a stopped one at once. Changing scene is not an edit, so undo does not step through it, but undoing an edit brings back the scene it was made in. Saved patterns are now format version 5; older ones open as they were, with one scene.
