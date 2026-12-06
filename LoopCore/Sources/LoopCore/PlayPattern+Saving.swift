@@ -3,10 +3,11 @@ import Foundation
 /// A pattern as it is kept on disk: JSON, read back with care, since a file can be damaged or
 /// come from another version of the app.
 extension PlayPattern {
-    /// 2 gave a hit its `chance` and `ratchet`, 3 gave a layer its `motion`, and 4 gave a layer
-    /// its `echo` and the pattern its `effects`. A pattern from an earlier version has none of
-    /// those keys, reads as it always played, and is written back as version 4.
-    public static let currentVersion = 4
+    /// 2 gave a hit its `chance` and `ratchet`, 3 gave a layer its `motion`, 4 gave a layer
+    /// its `echo` and the pattern its `effects`, and 5 gave the pattern a second scene (`scene`
+    /// and `other`). A pattern from an earlier version has none of those keys, reads as it
+    /// always played, and is written back as version 5.
+    public static let currentVersion = 5
 
     public enum SavingError: Error, Equatable {
         /// Written by a later version of the app, in a format this one does not know.
@@ -29,6 +30,8 @@ extension PlayPattern {
     /// ranges, at least one and at most `maxTracks` layers, every layer with exactly one entry
     /// per step and no step over `slotsPerStep` hits, every hit a note the layer can play, with a chance and a ratchet
     /// inside their ranges or none, and motion only on a synth layer, a point or none for each step, and the echo and reverb within their ranges.
+    /// A second scene is kept only when it has a part for every layer, each made whole in the
+    /// same way; without one the scene on screen is A.
     public func validated() -> PlayPattern {
         var pattern = PlayPattern(tempo: tempo.isFinite ? tempo : 100, meter: Self.usable(meter), bars: bars,
                                   swing: swing.isFinite ? swing : 0)
@@ -47,30 +50,47 @@ extension PlayPattern {
             track.volume = source.volume.isFinite ? min(max(source.volume, 0), 1) : 0.8
             track.pan = source.pan.isFinite ? min(max(source.pan, -1), 1) : 0
             track.echo = source.echo.flatMap { $0 > 0 ? min($0, 1) : nil }
-            for (step, hits) in source.steps.prefix(count).enumerated() {
-                track.steps[step] = hits.suffix(Self.slotsPerStep).compactMap { hit in
-                    guard source.lens == .synth ? hit.note <= 127 : hit.note < 8 else { return nil }
-                    var hit = hit
-                    hit.velocity = min(max(hit.velocity, 1), 127)
-                    hit.length = UInt8(min(max(Int(hit.length), 1), min(count, 255)))
-                    hit.offset = 0
-                    hit.chance = hit.chance.flatMap { $0 >= 100 ? nil : max($0, UInt8(Hit.chanceRange.lowerBound)) }
-                    hit.ratchet = hit.ratchet.flatMap {
-                        $0 < Hit.ratchetRange.lowerBound ? nil : min($0, UInt8(Hit.ratchetRange.upperBound))
-                    }
-                    return hit
-                }
-            }
-            if source.lens == .synth, let lane = source.motion {
-                // Decoding does not pass through `Motion.init`, so each point is made again.
-                var whole = lane.prefix(count).map { $0.map { Motion(cutoff: $0.cutoff, resonance: $0.resonance) } }
-                whole += Array(repeating: nil, count: count - whole.count)
-                track.motion = whole.contains { $0 != nil } ? whole : nil
-            }
+            let part = Self.whole(Part(steps: source.steps, motion: source.motion), lens: source.lens, count: count)
+            track.steps = part.steps
+            track.motion = part.motion
             kept.append(track)
         }
-        if !kept.isEmpty { pattern.tracks = kept }
+        if !kept.isEmpty {
+            pattern.tracks = kept
+            if let other, other.count == tracks.count {
+                pattern.other = zip(other, kept).map { Self.whole($0, lens: $1.lens, count: count) }
+                pattern.scene = scene == 1 ? 1 : nil
+            }
+        }
         return pattern
+    }
+
+    /// A layer's steps and motion made whole for a loop of `count` steps: one entry per step,
+    /// no step over `slotsPerStep` hits, every hit one the lens can play.
+    private static func whole(_ part: Part, lens: Lens, count: Int) -> Part {
+        var steps = [[Hit]](repeating: [], count: count)
+        for (step, hits) in part.steps.prefix(count).enumerated() {
+            steps[step] = hits.suffix(slotsPerStep).compactMap { hit in
+                guard lens == .synth ? hit.note <= 127 : hit.note < 8 else { return nil }
+                var hit = hit
+                hit.velocity = min(max(hit.velocity, 1), 127)
+                hit.length = UInt8(min(max(Int(hit.length), 1), min(count, 255)))
+                hit.offset = 0
+                hit.chance = hit.chance.flatMap { $0 >= 100 ? nil : max($0, UInt8(Hit.chanceRange.lowerBound)) }
+                hit.ratchet = hit.ratchet.flatMap {
+                    $0 < Hit.ratchetRange.lowerBound ? nil : min($0, UInt8(Hit.ratchetRange.upperBound))
+                }
+                return hit
+            }
+        }
+        var motion: [Motion?]?
+        if lens == .synth, let lane = part.motion {
+            // Decoding does not pass through `Motion.init`, so each point is made again.
+            var whole = lane.prefix(count).map { $0.map { Motion(cutoff: $0.cutoff, resonance: $0.resonance) } }
+            whole += Array(repeating: nil, count: count - whole.count)
+            motion = whole.contains { $0 != nil } ? whole : nil
+        }
+        return Part(steps: steps, motion: motion)
     }
 
     /// A meter with at least one beat and one step, and a bar that fits the grid.

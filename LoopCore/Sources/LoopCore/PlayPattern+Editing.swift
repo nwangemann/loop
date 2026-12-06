@@ -136,6 +136,9 @@ extension PlayPattern {
             track.motion = nil
             return track
         }
+        // Both scenes are emptied; the loop keeps the two, and the one on screen.
+        pattern.scene = scene
+        pattern.other = other.map { $0.map { _ in Part(steps: Array(repeating: [], count: pattern.stepCount)) } }
         return pattern
     }
 
@@ -160,6 +163,7 @@ extension PlayPattern {
         guard let track = nextTrack else { return self }
         var pattern = self
         pattern.tracks.append(track)
+        pattern.other?.append(Part(steps: track.steps))
         return pattern
     }
 
@@ -216,31 +220,55 @@ extension PlayPattern {
         pattern.bars = newBars
         let newCount = pattern.stepCount
         for track in pattern.tracks.indices {
-            let old = tracks[track].steps
-            pattern.tracks[track].steps = (0..<newCount).map { step in
-                guard oldCount > 0 else { return [] }
-                return old[step % oldCount].map { hit in
-                    var hit = hit
-                    hit.length = UInt8(min(Int(hit.length), newCount))
-                    return hit
-                }
-            }
-            if let lane = tracks[track].motion, lane.count == oldCount, oldCount > 0 {
-                let longer = (0..<newCount).map { lane[$0 % oldCount] }
-                pattern.tracks[track].motion = longer.contains { $0 != nil } ? longer : nil
+            let part = Self.resized(
+                Part(steps: tracks[track].steps, motion: tracks[track].motion), from: oldCount, to: newCount)
+            pattern.tracks[track].steps = part.steps
+            pattern.tracks[track].motion = part.motion
+        }
+        pattern.other = other.map { $0.map { Self.resized($0, from: oldCount, to: newCount) } }
+        return pattern
+    }
+
+    private static func resized(_ part: Part, from oldCount: Int, to newCount: Int) -> Part {
+        var new = Part(steps: [], motion: part.motion)
+        new.steps = (0..<newCount).map { step in
+            guard oldCount > 0, part.steps.count == oldCount else { return [] }
+            return part.steps[step % oldCount].map { hit in
+                var hit = hit
+                hit.length = UInt8(min(Int(hit.length), newCount))
+                return hit
             }
         }
-        return pattern
+        if let lane = part.motion, lane.count == oldCount, oldCount > 0 {
+            let longer = (0..<newCount).map { lane[$0 % oldCount] }
+            new.motion = longer.contains { $0 != nil } ? longer : nil
+        }
+        return new
     }
 
     /// The commands that turn an engine holding `old` into one holding `new`, or nil when only
     /// loading `new` whole will do: the two differ in structure (length, meter, the number of
     /// layers, a layer's lens or patch), or in more than `maxCommands` ways.
+    ///
+    /// Another scene on screen is one command, which the engine follows at the loop's start;
+    /// a second scene that is new is a copy the engine makes of the one it has.
     public static func commands(from old: PlayPattern, to new: PlayPattern) -> [PlayCommand]? {
         guard old.meter == new.meter, old.bars == new.bars, old.tracks.count == new.tracks.count,
             new.tracks.count <= maxTracks
         else { return nil }
         var commands: [PlayCommand] = []
+        var old = old
+        if old.other == nil, new.other != nil {
+            commands.append(.copyScene)
+            old = old.withSecondScene()
+        }
+        if old.sceneIndex != new.sceneIndex {
+            commands.append(.setScene(UInt8(new.sceneIndex)))
+            old = old.showingScene(new.sceneIndex)
+        }
+        // The scene out of sight is changed only by edits that need a load anyway. Where the
+        // new pattern has no second scene, the engine's is never played again and may stay.
+        if new.other != nil, old.other != new.other { return nil }
         if old.tempo != new.tempo { commands.append(.setTempo(new.tempo)) }
         if old.swing != new.swing { commands.append(.setSwing(new.swing)) }
         // The reverb is not the engine's: whoever plays the pattern sets it on its own unit.

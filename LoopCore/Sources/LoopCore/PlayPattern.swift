@@ -131,6 +131,18 @@ public struct PlayPattern: Sendable, Codable, Equatable {
         public var hitCount: Int { steps.reduce(0) { $0 + $1.count } }
     }
 
+    /// What one layer plays in a scene: the part of a layer that differs between the loop's
+    /// two scenes. Its sound, volume and echo are the layer's, the same in both.
+    public struct Part: Sendable, Codable, Equatable {
+        public var steps: [[Hit]]
+        public var motion: [Motion?]?
+
+        public init(steps: [[Hit]], motion: [Motion?]? = nil) {
+            self.steps = steps
+            self.motion = motion
+        }
+    }
+
     /// The format of the saved JSON; raised when a field changes meaning.
     public var version = PlayPattern.currentVersion
     /// Beats a minute.
@@ -147,7 +159,14 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     /// The echo's and the reverb's settings; nil while they are as a new pattern has them. Set
     /// with `withEffects`, read with `fx`.
     public var effects: PlayEffects?
+    /// The layers, each with the steps and motion of the scene on screen: every edit, the step
+    /// editor, the motion surface and the bounce work on these and need not know of scenes.
     public var tracks: [Track]
+    /// Which of the loop's two scenes `tracks` holds: 1 for B; nil for A.
+    public var scene: Int?
+    /// The scene that is not on screen: a part for each layer, in the layers' order. Nil while
+    /// the loop has one scene. The edits in `PlayScenes.swift` keep it in step with `tracks`.
+    public var other: [Part]?
 
     /// An empty pattern with one drum layer. `bars` is cut down until the steps fit `maxSteps`.
     public init(tempo: Double = 100, meter: Meter = .fourFour, bars: Int = 1, swing: Double = 0) {
@@ -162,7 +181,13 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     /// Steps in the whole loop.
     public var stepCount: Int { bars * meter.stepsPerBar }
 
-    public var isEmpty: Bool { tracks.allSatisfy { $0.hitCount == 0 } }
+    /// No hits anywhere, in either scene.
+    public var isEmpty: Bool {
+        sceneIsEmpty && (other ?? []).allSatisfy { part in part.steps.allSatisfy(\.isEmpty) }
+    }
+
+    /// No hits in the scene on screen.
+    public var sceneIsEmpty: Bool { tracks.allSatisfy { $0.hitCount == 0 } }
 
     public var timing: PlayTiming {
         PlayTiming(tempo: tempo, meter: meter, bars: bars, swing: swing)

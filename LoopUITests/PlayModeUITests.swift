@@ -483,6 +483,44 @@ final class PlayModeUITests: XCTestCase {
 
     private static let erasing = "Tap a pad to erase it, or Erase again to empty the layer"
 
+    // MARK: Scenes
+
+    /// The loop's second scene starts as a copy of the first, is changed apart from it, and the
+    /// loop takes it up when it next comes round. Undo brings back the scene an edit was made in.
+    func testTheLoopHasTwoScenes() throws {
+        launch(in: "play")
+        let scene = app.buttons["scene"]
+        XCTAssertTrue(scene.waitForExistence(timeout: 10))
+        XCTAssertEqual(scene.value as? String, "A")
+
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        app.buttons["play-transport"].tap()
+
+        // Stopped, the change is at once; B begins as A.
+        scene.tap()
+        XCTAssertEqual(scene.value as? String, "B")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        pad(1).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+
+        // Playing, the screen changes at once and the loop when it comes round.
+        scene.tap()
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "A"), object: scene)
+        XCTAssertEqual(XCTWaiter().wait(for: [settled], timeout: 10), .completed, "found \(scene.value ?? "nothing")")
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        // The last edit was the hit in B: undoing it shows B without it.
+        app.buttons["undo"].tap()
+        XCTAssertTrue((scene.value as? String)?.hasPrefix("B") == true)
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
+
     /// Undo takes back hits one at a time, then a setting, then a layer.
     func testUndoGoesBackAnEditAtATime() throws {
         launch(in: "play")

@@ -12,6 +12,9 @@ public struct PlayClock: Sendable, Equatable {
     public var framesPerStep = 1.0
     public var isPlaying = false
     public var loopCount = 0
+    /// The scene the loop was playing then, which after a change of scene is not the one on
+    /// screen until the loop next starts.
+    public var scene = 0
 
     public init() {}
 
@@ -114,6 +117,7 @@ public final class PlayRenderer: Sendable {
             clock.framesPerStep = engine.timing.framesPerStep
             clock.isPlaying = engine.isPlaying
             clock.loopCount = engine.loopCount
+            clock.scene = engine.playScene
             engine.render(left: left, right: right)
             latest.withLockIfAvailable { $0 = clock }
             // Hand over the repeats just played. If the main thread is collecting at this very

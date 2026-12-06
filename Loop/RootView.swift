@@ -73,7 +73,7 @@ struct RootView: View {
     /// Turn Play's pattern into audio and give it to Listen as a loop, read at the tempo and
     /// meter it was made in. The bounce is worked out off the main thread.
     private func readInListen() {
-        guard !isBouncing, !play.pattern.isEmpty else { return }
+        guard !isBouncing, !play.pattern.sceneIsEmpty else { return }
         isBouncing = true
         let pattern = play.pattern
         Task {

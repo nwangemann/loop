@@ -68,7 +68,10 @@ struct StepEditor: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
-            .navigationTitle("\(pattern.trackName(model.selectedTrack)) steps")
+            // The editor works on the scene on screen; once there are two, it says which.
+            .navigationTitle(
+                "\(pattern.trackName(model.selectedTrack)) steps"
+                    + (pattern.hasScenes ? ", scene \(PlayPattern.sceneNames[pattern.sceneIndex])" : ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

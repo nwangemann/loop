@@ -45,6 +45,9 @@ final class PlayModel: AudioBreaksDelegate {
     private(set) var showsMotion = false
     /// Where a finger has the layer's filter, while one is on the motion surface.
     private(set) var motionTouch: Motion?
+    /// The scene on screen was asked for while the loop was going round, and the loop is still
+    /// playing the other: it changes when it next starts.
+    private(set) var sceneIsWaiting = false
     /// The patterns to go back to.
     private var history = PlayHistory()
 
@@ -70,6 +73,8 @@ final class PlayModel: AudioBreaksDelegate {
     @ObservationIgnored private var repeatRun = 0
     /// Writes the finger's place on the motion surface to the steps that pass under it.
     @ObservationIgnored private var motionWriter: Task<Void, Never>?
+    /// Looks for the loop's start after a change of scene.
+    @ObservationIgnored private var sceneWatcher: Task<Void, Never>?
     /// Counts touches of the motion surface, so that one undo takes back one touch.
     @ObservationIgnored private var motionRun = 0
     /// The layer the touch is moving, and the last step it wrote.
@@ -193,7 +198,9 @@ final class PlayModel: AudioBreaksDelegate {
         }
         // The reverb is the audio engine's, not the renderer's.
         audio.setReverb(new.fx.reverb)
+        let scene = pattern.sceneIndex
         pattern = new
+        if new.sceneIndex != scene { watchScene() }
         // A layer that is gone takes its repeat with it, as it does in the engine.
         for track in new.tracks.count..<arps.count where arps[track] != Arp() { arps[track] = Arp() }
         patternChanged()
@@ -201,8 +208,12 @@ final class PlayModel: AudioBreaksDelegate {
 
     // MARK: Saving
 
-    /// The pattern is kept, and has not changed since.
-    var isSaved: Bool { savedPattern != nil && savedAs == pattern }
+    /// The pattern is kept, and has not changed since. Which scene is on screen is not a
+    /// change: looking at the other scene leaves a saved pattern saved.
+    var isSaved: Bool {
+        guard savedPattern != nil, let savedAs else { return false }
+        return savedAs == pattern || savedAs == pattern.showingScene(savedAs.sceneIndex)
+    }
 
     /// Keep the pattern: as a new saved pattern, or over the one it was opened from.
     func save() {
@@ -387,6 +398,40 @@ final class PlayModel: AudioBreaksDelegate {
         for (_, note) in held { renderer.send(.noteOff(track: UInt8(note.track), note: note.note)) }
         held = [:]
         motionEnded()
+    }
+
+    // MARK: Scenes
+
+    /// The scene on screen, 0 for A and 1 for B: the one the pads, the step editor, the motion
+    /// surface and Erase all work on.
+    var scene: Int { pattern.sceneIndex }
+
+    /// Put the other scene on screen. The first time, it is a copy of this one. A loop going
+    /// round plays on in the scene it is in until it next starts; a stopped one changes at once.
+    /// This is not an edit: undo does not step back through it, though undoing an edit brings
+    /// back the scene the edit was made in.
+    func switchScene() {
+        releaseHeld()
+        disarm()
+        send(pattern.switchingScene())
+    }
+
+    /// The scene on screen changed: until the loop next starts, it is still playing the other.
+    private func watchScene() {
+        sceneWatcher?.cancel()
+        sceneWatcher = nil
+        sceneIsWaiting = isPlaying && isRunning
+        guard sceneIsWaiting else { return }
+        sceneWatcher = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard let self, !Task.isCancelled else { return }
+                if !self.isPlaying || !self.isRunning || self.renderer.clock().scene == self.pattern.sceneIndex {
+                    self.sceneIsWaiting = false
+                    return
+                }
+            }
+        }
     }
 
     // MARK: Motion

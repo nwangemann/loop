@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's scenes: a loop holds two, A and B, changed with the button beside the ring. A scene is every layer's steps and motion; tempo, meter, length, key, the layers' sounds and the effects are the loop's and shared. B starts as a copy of A. The screen changes at once, and the pads, the step editor, the motion surface, Erase and "Read it in Listen" all work on the scene on screen; a loop that is going round changes on the first frame of its next pass, and a stopped one at once. Changing scene is not an edit, so undo does not step through it, but undoing an edit brings back the scene it was made in. Saved patterns are now format version 5; older ones open as they were, with one scene.
+
 - Play mode's echo and reverb. Each layer's settings have an Echo slider, its send to an echo timed in steps, so it stays in time at any tempo. "Effects" in the pattern menu sets the echo's time (2, 3 or 4 steps) and tail, and a reverb on the whole loop. Both are saved with the pattern, undo covers them, and a pattern sent to Listen is rendered with them. Saved patterns are now format version 4; older ones open as they were. Changing the meter no longer puts the key back to C major.
 
 - Play mode's motion: "Motion" in a synth layer's settings swaps the pads for a surface that sweeps the layer's filter, cutoff from left to right and resonance from bottom to top. The sound follows the finger; with Record on and the loop playing, the sweep is written to the steps that pass under it and played back on every pass, moving in a straight line between recorded steps. One undo takes back one sweep, and Erase then a touch clears a layer's motion. Saved patterns are now format version 3; older ones open as they were.

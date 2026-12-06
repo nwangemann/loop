@@ -53,7 +53,7 @@ struct PlaySetup: View {
                     Button("Patterns", systemImage: "list.bullet") { showsPatterns = true }
                 }
                 Button("Read it in Listen", systemImage: "waveform") { readInListen() }
-                    .disabled(model.pattern.isEmpty)
+                    .disabled(model.pattern.sceneIsEmpty)
                 Button("Effects", systemImage: "dot.radiowaves.left.and.right") { showsEffects = true }
             } label: {
                 Label("Pattern", systemImage: model.isSaved ? "checkmark.circle" : "ellipsis.circle")

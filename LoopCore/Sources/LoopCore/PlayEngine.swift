@@ -32,6 +32,11 @@ public enum PlayCommand: Sendable, Equatable {
     case setEcho(steps: UInt8, feedback: Float)
     /// How much of a layer goes to the echo, 0 to 1.
     case setSend(track: UInt8, echo: Float)
+    /// Put scene 0 (A) or 1 (B) on screen: the commands that follow edit it, and the loop
+    /// plays it from its next start, or at once while stopped.
+    case setScene(UInt8)
+    /// Make the scene that is not on screen a copy of the one that is.
+    case copyScene
 }
 
 /// The play mode's sound: a step sequencer and the voices it fires, rendered into two buffers.
@@ -44,6 +49,7 @@ public struct PlayEngine: Sendable {
     private static let maxTracks = PlayPattern.maxTracks
     private static let maxSteps = PlayPattern.maxSteps
     private static let slots = PlayPattern.slotsPerStep
+    private static let scenes = PlayPattern.sceneNames.count
     private static let pads = DrumKit.padCount
     private static let voices = SynthVoice.voicesPerTrack
     /// Frames mixed at a time; longer renders are done in pieces.
@@ -75,7 +81,13 @@ public struct PlayEngine: Sendable {
     private var leftGains: [Float]
     private var rightGains: [Float]
 
-    /// Hits by track, step and slot; `counts` says how many slots of a step are in use.
+    /// The scene the commands edit, which is the one on screen, and the scene the loop is
+    /// playing. They differ only from a change of scene until the loop next starts: the scene
+    /// waiting is always the one being edited, so there is nothing else to remember.
+    public private(set) var editScene = 0
+    public private(set) var playScene = 0
+
+    /// Hits by scene, track, step and slot; `counts` says how many slots of a step are in use.
     private var hits: [Hit]
     private var counts: [UInt8]
     /// Slots the sequencer passes over once, then clears (see `PlayCommand.addHit`).
@@ -124,7 +136,7 @@ public struct PlayEngine: Sendable {
     private var pending: [Pending]
     private var pendingCount = 0
 
-    /// Each track's recorded motion by step: the points, and which steps have one.
+    /// Each scene's and track's recorded motion by step: the points, and which steps have one.
     private var motionPoints: [Motion]
     private var motionSet: [Bool]
     private var motionCounts: [Int]
@@ -168,9 +180,10 @@ public struct PlayEngine: Sendable {
         muted = [Bool](repeating: false, count: Self.maxTracks)
         leftGains = [Float](repeating: 0, count: Self.maxTracks)
         rightGains = [Float](repeating: 0, count: Self.maxTracks)
-        hits = [Hit](repeating: Hit(note: 0), count: Self.maxTracks * Self.maxSteps * Self.slots)
-        counts = [UInt8](repeating: 0, count: Self.maxTracks * Self.maxSteps)
-        skips = [Bool](repeating: false, count: Self.maxTracks * Self.maxSteps * Self.slots)
+        let cells = Self.scenes * Self.maxTracks * Self.maxSteps
+        hits = [Hit](repeating: Hit(note: 0), count: cells * Self.slots)
+        counts = [UInt8](repeating: 0, count: cells)
+        skips = [Bool](repeating: false, count: cells * Self.slots)
         drums = (0..<Self.maxTracks * Self.pads).map {
             DrumVoice(patch: DrumKit.classic.pads[$0 % Self.pads], pad: $0 % Self.pads, sampleRate: sampleRate)
         }
@@ -191,9 +204,9 @@ public struct PlayEngine: Sendable {
         echoLine = [Float](repeating: 0, count: 2 * echoCapacity)
         echoSends = [Float](repeating: 0, count: Self.maxTracks)
         pending = [Pending](repeating: Pending(), count: Self.pendingCapacity)
-        motionPoints = [Motion](repeating: .rest, count: Self.maxTracks * Self.maxSteps)
-        motionSet = [Bool](repeating: false, count: Self.maxTracks * Self.maxSteps)
-        motionCounts = [Int](repeating: 0, count: Self.maxTracks)
+        motionPoints = [Motion](repeating: .rest, count: cells)
+        motionSet = [Bool](repeating: false, count: cells)
+        motionCounts = [Int](repeating: 0, count: Self.scenes * Self.maxTracks)
         touches = [Motion](repeating: .rest, count: Self.maxTracks)
         touched = [Bool](repeating: false, count: Self.maxTracks)
         stretches = [Stretch](repeating: Stretch(), count: Self.maxTracks)
@@ -209,7 +222,8 @@ public struct PlayEngine: Sendable {
 
     /// Replace the whole pattern. For changes of structure (another pattern, a new length or
     /// meter); it may allocate, so it is not for the audio thread. A playing loop keeps its
-    /// place, counted in steps.
+    /// place, counted in steps, and plays the scene on screen from there: a change of scene
+    /// that was waiting for the loop's start does not wait.
     public mutating func load(_ pattern: PlayPattern) {
         let oldFramesPerStep = timing.framesPerStep
         tempo = pattern.tempo
@@ -233,10 +247,10 @@ public struct PlayEngine: Sendable {
             echoSends[track] = 0
         }
         for index in motionSet.indices { motionSet[index] = false }
-        for track in 0..<Self.maxTracks {
-            motionCounts[track] = 0
-            stretches[track].isKnown = false
-        }
+        for index in motionCounts.indices { motionCounts[index] = 0 }
+        for track in 0..<Self.maxTracks { stretches[track].isKnown = false }
+        editScene = pattern.sceneIndex
+        playScene = editScene
         for index in counts.indices { counts[index] = 0 }
         for index in skips.indices { skips[index] = false }
         for track in 0..<trackCount {
@@ -265,13 +279,24 @@ public struct PlayEngine: Sendable {
                     }
                 }
             }
-            for (step, stepHits) in source.steps.prefix(min(timing.stepCount, Self.maxSteps)).enumerated() {
-                for hit in stepHits.prefix(Self.slots) { store(hit, track: track, step: step) }
+            fill(scene: editScene, track: track, steps: source.steps, motion: source.lens == .synth ? source.motion : nil)
+            if let other = pattern.other, other.indices.contains(track) {
+                fill(
+                    scene: 1 - editScene, track: track, steps: other[track].steps,
+                    motion: source.lens == .synth ? other[track].motion : nil)
             }
-            if source.lens == .synth, let lane = source.motion {
-                for (step, point) in lane.prefix(min(timing.stepCount, Self.maxSteps)).enumerated() {
-                    setMotion(point, track: track, step: step)
-                }
+        }
+    }
+
+    /// Write one layer's part of a scene into the grid, which `load` has emptied.
+    private mutating func fill(scene: Int, track: Int, steps: [[Hit]], motion: [Motion?]?) {
+        let count = min(timing.stepCount, Self.maxSteps)
+        for (step, stepHits) in steps.prefix(count).enumerated() {
+            for hit in stepHits.prefix(Self.slots) { store(hit, scene: scene, track: track, step: step) }
+        }
+        if let motion {
+            for (step, point) in motion.prefix(count).enumerated() {
+                setMotion(point, scene: scene, track: track, step: step)
             }
         }
     }
@@ -287,11 +312,13 @@ public struct PlayEngine: Sendable {
 
     public mutating func forgetGenerated() { generatedCount = 0 }
 
-    /// The hits the engine holds for one step. For tests and checks, not the audio thread.
-    public func hits(track: Int, step: Int) -> [Hit] {
-        guard track < trackCount, step < timing.stepCount else { return [] }
-        let base = slot(track, step)
-        return Array(hits[base..<base + Int(counts[track * Self.maxSteps + step])])
+    /// The hits the engine holds for one step, in the scene on screen or the one named. For
+    /// tests and checks, not the audio thread.
+    public func hits(track: Int, step: Int, scene: Int? = nil) -> [Hit] {
+        let scene = scene ?? editScene
+        guard track < trackCount, step < timing.stepCount, scene >= 0, scene < Self.scenes else { return [] }
+        let base = slot(scene, track, step)
+        return Array(hits[base..<base + Int(counts[cell(scene, track, step)])])
     }
 
     /// Where a track's filter is at the frame about to be rendered: under a finger, else along
@@ -299,7 +326,7 @@ public struct PlayEngine: Sendable {
     public func motion(track: Int) -> Motion {
         guard track < trackCount else { return .rest }
         if touched[track] { return touches[track] }
-        guard isPlaying, motionCounts[track] > 0 else { return .rest }
+        guard isPlaying, motionCounts[playScene * Self.maxTracks + track] > 0 else { return .rest }
         let stretch = stretch(track)
         return PlayPattern.ramp(from: stretch.from, to: stretch.to, start: stretch.start, end: stretch.end, frame: frame)
             .motion()
@@ -332,29 +359,37 @@ public struct PlayEngine: Sendable {
         case let .addHit(track, step, hit, live):
             let track = Int(track), step = Int(step)
             guard track < trackCount, step < timing.stepCount else { return }
-            let index = store(hit, track: track, step: step)
+            let index = store(hit, scene: editScene, track: track, step: step)
             skips[index] = live && isAboutToFire(step)
         case let .removeHit(track, step, note):
             remove(note: note, track: Int(track), step: Int(step))
         case let .clearTrack(track):
             guard Int(track) < trackCount else { return }
-            let first = Int(track) * Self.maxSteps
+            let first = cell(editScene, Int(track), 0)
             for index in first..<first + Self.maxSteps { counts[index] = 0 }
             for index in first * Self.slots..<(first + Self.maxSteps) * Self.slots { skips[index] = false }
         case let .setMotion(track, step, motion):
             guard Int(track) < trackCount, Int(step) < timing.stepCount else { return }
-            setMotion(motion, track: Int(track), step: Int(step))
+            setMotion(motion, scene: editScene, track: Int(track), step: Int(step))
         case let .clearMotion(track):
             let track = Int(track)
             guard track < trackCount else { return }
-            var index = track * Self.maxSteps
+            var index = cell(editScene, track, 0)
             let end = index + Self.maxSteps
             while index < end {
                 motionSet[index] = false
                 index += 1
             }
-            motionCounts[track] = 0
+            motionCounts[editScene * Self.maxTracks + track] = 0
             stretches[track].isKnown = false
+        case let .setScene(scene):
+            guard Int(scene) < Self.scenes else { return }
+            editScene = Int(scene)
+            // Stopped, or exactly at the loop's start with nothing of this pass sounded yet,
+            // there is nothing to wait for.
+            if !isPlaying || (frame == 0 && nextStep == 0) { takeUpScene() }
+        case .copyScene:
+            copyScene()
         case let .touchMotion(track, motion):
             let track = Int(track)
             guard track < Self.maxTracks else { return }
@@ -373,6 +408,7 @@ public struct PlayEngine: Sendable {
             nextStep = 0
             loopCount = 0
             pendingCount = 0
+            takeUpScene()
             forgetStretches()
             // A skip is a promise about the pass under way; stopping ends that pass. Starting
             // keeps them: the tap that starts the loop marks step 0 before it.
@@ -450,6 +486,8 @@ public struct PlayEngine: Sendable {
                     frame = 0
                     nextStep = 0
                     loopCount += 1
+                    // The loop's start: a scene that was waiting plays from this frame.
+                    takeUpScene()
                     forgetStretches()
                 }
             }
@@ -630,8 +668,8 @@ public struct PlayEngine: Sendable {
         let start = timing.triggerFrame(step)
         let span = (step + 1 < timing.stepCount ? timing.triggerFrame(step + 1) : timing.loopFrames) - start
         for track in 0..<trackCount {
-            let base = slot(track, step)
-            for index in base..<base + Int(counts[track * Self.maxSteps + step]) {
+            let base = slot(playScene, track, step)
+            for index in base..<base + Int(counts[cell(playScene, track, step)]) {
                 if skips[index] {
                     skips[index] = false
                 } else if !muted[track] {
@@ -739,11 +777,11 @@ public struct PlayEngine: Sendable {
 
     // MARK: Motion
 
-    private mutating func setMotion(_ motion: Motion?, track: Int, step: Int) {
-        let index = track * Self.maxSteps + step
+    private mutating func setMotion(_ motion: Motion?, scene: Int, track: Int, step: Int) {
+        let index = cell(scene, track, step)
         if motionSet[index] != (motion != nil) {
             motionSet[index] = motion != nil
-            motionCounts[track] += motion == nil ? -1 : 1
+            motionCounts[scene * Self.maxTracks + track] += motion == nil ? -1 : 1
         }
         if let motion { motionPoints[index] = motion }
         stretches[track].isKnown = false
@@ -761,7 +799,7 @@ public struct PlayEngine: Sendable {
     /// finger, along the recorded motion while the loop plays, and at rest otherwise.
     private mutating func motionRamp(_ track: Int) -> MotionRamp {
         if touched[track] { return MotionRamp(touches[track]) }
-        guard isPlaying, motionCounts[track] > 0 else { return .rest }
+        guard isPlaying, motionCounts[playScene * Self.maxTracks + track] > 0 else { return .rest }
         var stretch = stretches[track]
         if !stretch.isKnown || frame < stretch.start || frame >= stretch.end {
             stretch = self.stretch(track)
@@ -774,7 +812,7 @@ public struct PlayEngine: Sendable {
     /// the loop from the step that last fired. The track has at least one.
     private func stretch(_ track: Int) -> Stretch {
         let steps = timing.stepCount
-        let base = track * Self.maxSteps
+        let base = cell(playScene, track, 0)
         let current = min(max(nextStep - 1, 0), steps - 1)
         var behind = current
         var back = 0
@@ -805,16 +843,58 @@ public struct PlayEngine: Sendable {
 
     // MARK: The grid
 
-    private func slot(_ track: Int, _ step: Int) -> Int {
-        (track * Self.maxSteps + step) * Self.slots
+    /// Where a step of a track of a scene is in the arrays that hold one entry a step.
+    private func cell(_ scene: Int, _ track: Int, _ step: Int) -> Int {
+        (scene * Self.maxTracks + track) * Self.maxSteps + step
+    }
+
+    private func slot(_ scene: Int, _ track: Int, _ step: Int) -> Int {
+        cell(scene, track, step) * Self.slots
+    }
+
+    // MARK: Scenes
+
+    /// Play the scene on screen from here. Called only where the loop starts.
+    private mutating func takeUpScene() {
+        guard playScene != editScene else { return }
+        playScene = editScene
+        forgetStretches()
+    }
+
+    /// Copy the scene on screen over the other: its hits and its motion. The arrays are their
+    /// full size already, so nothing is allocated.
+    private mutating func copyScene() {
+        let from = cell(editScene, 0, 0), to = cell(1 - editScene, 0, 0)
+        let cells = Self.maxTracks * Self.maxSteps
+        var index = 0
+        while index < cells {
+            counts[to + index] = counts[from + index]
+            motionSet[to + index] = motionSet[from + index]
+            motionPoints[to + index] = motionPoints[from + index]
+            index += 1
+        }
+        index = 0
+        while index < cells * Self.slots {
+            hits[to * Self.slots + index] = hits[from * Self.slots + index]
+            // A skip is a promise about a tap just heard, which the copy was not.
+            skips[to * Self.slots + index] = false
+            index += 1
+        }
+        index = 0
+        while index < Self.maxTracks {
+            motionCounts[(1 - editScene) * Self.maxTracks + index] = motionCounts[editScene * Self.maxTracks + index]
+            index += 1
+        }
+        if playScene != editScene { forgetStretches() }
     }
 
     /// Put a hit on a step: in place of one with the same note, else in a free slot, else in
     /// place of the step's oldest. Returns where it went.
     @discardableResult
-    private mutating func store(_ hit: Hit, track: Int, step: Int) -> Int {
-        let base = slot(track, step)
-        let count = Int(counts[track * Self.maxSteps + step])
+    private mutating func store(_ hit: Hit, scene: Int, track: Int, step: Int) -> Int {
+        let base = slot(scene, track, step)
+        let place = cell(scene, track, step)
+        let count = Int(counts[place])
         for index in base..<base + count where hits[index].note == hit.note {
             hits[index] = hit
             return index
@@ -822,7 +902,7 @@ public struct PlayEngine: Sendable {
         if count < Self.slots {
             hits[base + count] = hit
             skips[base + count] = false
-            counts[track * Self.maxSteps + step] = UInt8(count + 1)
+            counts[place] = UInt8(count + 1)
             return base + count
         }
         for index in base..<base + count - 1 {
@@ -836,21 +916,24 @@ public struct PlayEngine: Sendable {
 
     private mutating func remove(note: UInt8, track: Int, step: Int) {
         guard track < trackCount, step < timing.stepCount else { return }
-        let base = slot(track, step)
-        let count = Int(counts[track * Self.maxSteps + step])
+        let base = slot(editScene, track, step)
+        let count = Int(counts[cell(editScene, track, step)])
         guard let found = (base..<base + count).first(where: { hits[$0].note == note }) else { return }
         for index in found..<base + count - 1 {
             hits[index] = hits[index + 1]
             skips[index] = skips[index + 1]
         }
         skips[base + count - 1] = false
-        counts[track * Self.maxSteps + step] = UInt8(count - 1)
+        counts[cell(editScene, track, step)] = UInt8(count - 1)
     }
 
     /// Whether the sequencer will reach `step` within the length of one step from now: the
     /// case in which a hit just played by hand would be heard a second time.
     private func isAboutToFire(_ step: Int) -> Bool {
         let trigger = timing.triggerFrame(step)
+        // A hit written to a scene that is waiting for the loop's start is not played before
+        // then: only a step on the far side of the seam can be about to come round.
+        if playScene != editScene, isPlaying, trigger >= frame { return false }
         // On its very frame, the step has fired already if the sequencer has moved past it.
         if trigger == frame, step < nextStep, isPlaying { return false }
         var ahead = trigger - frame

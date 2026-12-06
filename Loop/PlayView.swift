@@ -16,7 +16,11 @@ struct PlayView: View {
             LayerStrip(model: model)
                 .padding(.top, 8)
             Spacer(minLength: 12)
+            // The scene button sits in the corner the ring leaves free, so no row of controls
+            // grows by it.
             ring
+                .frame(maxWidth: .infinity)
+                .overlay(alignment: .topTrailing) { SceneButton(model: model) }
             Text(prompt)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -79,7 +83,8 @@ struct PlayView: View {
 
     /// The pads of the selected layer that the loop is sounding now, as a bit for each.
     private func lit(at heardFrame: Double?) -> UInt8 {
-        guard let heardFrame else { return 0 }
+        // After a change of scene the loop plays the other scene out: these pads are not it.
+        guard let heardFrame, !model.sceneIsWaiting else { return 0 }
         let notes = model.padNotes
         return model.pattern
             .hitsSounding(track: model.selectedTrack, heardFrame: heardFrame, window: PlayRing.litFrames)
@@ -117,6 +122,9 @@ struct PlayView: View {
         if let notice = model.notice { return notice }
         if model.isPaused { return "Paused. Tap to resume" }
         guard model.isRunning else { return "Starting the audio" }
+        if model.sceneIsWaiting {
+            return "Scene \(PlayPattern.sceneNames[model.scene]) starts when the loop comes round"
+        }
         if model.showsMotion {
             if model.isErasing { return "Touch the surface to erase its motion, or Erase again to empty the layer" }
             if !model.isRecording { return "Record is off. The surface moves the sound and nothing is kept" }
@@ -127,5 +135,37 @@ struct PlayView: View {
         if !model.isRecording { return "Record is off. The pads sound and nothing is kept" }
         if model.isPlaying { return "Playing. Tap the pads to add to the loop" }
         return total == 0 ? "Tap a pad to start a loop" : "Stopped. Tap a pad or play to go on"
+    }
+}
+
+/// The loop's two scenes, A and B, as one button that shows which is on screen and changes to
+/// the other. The loop itself changes when it next starts.
+private struct SceneButton: View {
+    let model: PlayModel
+
+    var body: some View {
+        Button(action: model.switchScene) {
+            HStack(spacing: 8) {
+                ForEach(PlayPattern.sceneNames.indices, id: \.self) { index in
+                    Text(PlayPattern.sceneNames[index])
+                        .fontWeight(index == model.scene ? .bold : .regular)
+                        .foregroundStyle(index == model.scene ? Color.accentColor : Color.secondary)
+                }
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Color.primary.opacity(0.1), in: Capsule())
+            .opacity(model.sceneIsWaiting ? 0.6 : 1)
+            // The button is small; the touch around it counts.
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .sensoryFeedback(.selection, trigger: model.scene)
+        .accessibilityIdentifier("scene")
+        .accessibilityLabel("Scene")
+        .accessibilityValue(PlayPattern.sceneNames[model.scene] + (model.sceneIsWaiting ? ", from the loop's start" : ""))
+        .accessibilityHint("Changes to the loop's other scene")
     }
 }
