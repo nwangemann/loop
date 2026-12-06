@@ -26,6 +26,8 @@ struct PadGrid: View {
     var body: some View {
         let names = model.padNames
         let notes = model.padNotes
+        let tints = model.pattern.layerTints
+        let tint = tints.indices.contains(model.selectedTrack) ? tints[model.selectedTrack].color : Color.secondary
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             ForEach(0..<names.count / Self.columns, id: \.self) { row in
                 GridRow {
@@ -33,7 +35,7 @@ struct PadGrid: View {
                         let pad = row * Self.columns + column
                         Pad(
                             name: names[pad], hits: model.pattern.hitCount(track: model.selectedTrack, note: notes[pad]),
-                            isLit: lights.lit & (1 << pad) != 0,
+                            isLit: lights.lit & (1 << pad) != 0, tint: tint,
                             down: { model.padDown(pad, loudness: $0) }, up: { model.padUp(pad) }
                         )
                         .accessibilityIdentifier("pad-\(pad)")
@@ -215,6 +217,8 @@ private struct Pad: View {
     let hits: Int
     /// The loop is playing one of its hits now.
     let isLit: Bool
+    /// The colour of the layer that has the pads.
+    let tint: Color
     /// Called once as a finger lands, with how hard to play from 0 to 1.
     let down: (Double) -> Void
     let up: () -> Void
@@ -223,12 +227,11 @@ private struct Pad: View {
 
     var body: some View {
         GeometryReader { proxy in
-            RoundedRectangle(cornerRadius: 14)
-                .fill(isDown || isLit ? Color.accentColor : Color.primary.opacity(hits > 0 ? 0.2 : 0.1))
+            Color.clear
                 .overlay(alignment: .bottomLeading) {
                     Text(name)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(isDown || isLit ? Color.white : Color.secondary)
+                        .foregroundStyle(isDown || isLit ? Color.white : Color.primary.opacity(0.75))
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
                         .padding(8)
@@ -247,7 +250,10 @@ private struct Pad: View {
                         .onEnded { _ in
                             isDown = false
                             up()
-                        })
+                        }
+                )
+                // A pad with hits in the loop holds more of the colour; one sounding, all of it.
+                .modifier(PadSurface(tint: tint, strength: isDown || isLit ? 0.9 : hits > 0 ? 0.45 : 0.2))
         }
         .frame(height: 84)
         // The name is fixed in a pad of fixed size.
@@ -259,6 +265,31 @@ private struct Pad: View {
         .accessibilityAction {
             down(0.8)
             up()
+        }
+    }
+}
+
+/// A pad's face: glass tinted with its layer's colour where the system has glass (iOS 26), and
+/// before that a tinted material with a lit edge.
+private struct PadSurface: ViewModifier {
+    let tint: Color
+    /// How much of the colour the pad holds, from 0 to 1.
+    let strength: Double
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14)
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.tint(tint.opacity(strength)).interactive(), in: shape)
+        } else {
+            content.background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.fill(tint.opacity(strength)))
+                    .overlay(
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1))
+            }
         }
     }
 }

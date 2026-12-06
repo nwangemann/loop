@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create mode's pads are tinted glass in the colour of the layer that has them: a pad with hits in the loop holds more of the colour, and one that is touched or sounding all of it. On iOS 26 and later the face is the system's glass, which also answers a touch; on iOS 18 it is a tinted material with a lit edge. The pads no longer use the accent colour.
+
 - Create mode's ring is in the layers' colours: a layer's dots are the colour of its chip, strongest for the layer that has the pads, fainter for the others and faintest for a muted layer, and each brightens in its own colour as it sounds. A muted layer's dots no longer light. A faint line marks where the pads' layer goes round, before its first hit.
 
 - Create mode's layers have colours. A layer's chip carries the colour of its sound's family: drums amber, bass blue, keys violet, lead magenta, pad green, texture cyan, so a bass is blue in whichever layer it sits. A second layer of the same family takes a shade nearer the text colour. The accent colour now marks only the transport, Record and Erase.
