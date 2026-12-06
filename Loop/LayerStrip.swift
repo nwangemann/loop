@@ -128,6 +128,22 @@ private struct LayerSettings: View {
                     .pickerStyle(.menu)
                     .accessibilityIdentifier(track.lens == .synth ? "layer-patch" : "layer-kit")
                 }
+                if track.lens == .synth {
+                    let semitones = track.transpose ?? 0
+                    Stepper(
+                        value: Binding(get: { semitones }, set: { model.setTranspose($0, layer: layer) }),
+                        in: PlayPattern.transposeRange
+                    ) {
+                        LabeledContent("Transpose") {
+                            Text(semitones == 0 ? "0" : semitones > 0 ? "+\(semitones)" : "\(semitones)")
+                                .monospacedDigit()
+                        }
+                    }
+                    .accessibilityValue(
+                        semitones == 0
+                            ? "None" : "\(abs(semitones)) \(abs(semitones) == 1 ? "semitone" : "semitones") \(semitones > 0 ? "up" : "down")")
+                    .accessibilityIdentifier("layer-transpose")
+                }
                 HStack {
                     Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
                         .accessibilityIdentifier("layer-steps")

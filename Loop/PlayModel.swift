@@ -380,6 +380,13 @@ final class PlayModel: AudioBreaksDelegate {
         apply(pattern.settingTrack(layer) { $0.patch = patch })
     }
 
+    /// Move everything a synth layer plays up or down by semitones, as it sounds: the notes in
+    /// the loop stay as written. Presses one after another are one undo.
+    func setTranspose(_ semitones: Int, layer: Int) {
+        releaseHeld()
+        apply(pattern.settingTrack(layer) { $0.transpose = semitones }, run: "transpose \(layer)")
+    }
+
     /// Move the selected layer's pads up or down an octave. The notes in the loop stay.
     func shiftOctave(by octaves: Int) {
         releaseHeld()
@@ -722,8 +729,11 @@ final class PlayModel: AudioBreaksDelegate {
         guard track.lens == .synth else {
             return DrumKit.all[min(max(track.patch, 0), DrumKit.all.count - 1)].pads.map(\.name)
         }
-        guard let scale else { return [] }
-        return (0..<Self.padCount).map { scale.name(pad: $0, tonic: pattern.tonic, octave: track.octave) }
+        // A transposed layer sounds the same degrees of the scale that far up, and its pads are
+        // named for what is heard: that scale, as soundscape spells it.
+        let tonic = pattern.tonic + (track.transpose ?? 0)
+        guard let sounding = scales["\(((tonic % 12) + 12) % 12) \(pattern.mode)"] else { return [] }
+        return (0..<Self.padCount).map { sounding.name(pad: $0, tonic: tonic, octave: track.octave) }
     }
 
     /// The transport button: start or stop the loop, or take the audio back after a pause.

@@ -5,9 +5,10 @@ import Foundation
 extension PlayPattern {
     /// 2 gave a hit its `chance` and `ratchet`, 3 gave a layer its `motion`, 4 gave a layer
     /// its `echo` and the pattern its `effects`, and 5 gave the pattern a second scene (`scene`
-    /// and `other`). A pattern from an earlier version has none of those keys, reads as it
-    /// always played, and is written back as version 5.
-    public static let currentVersion = 5
+    /// and `other`), and 6 gave a synth layer its `transpose` (and `mode` the names of scales
+    /// that are not major or minor). A pattern from an earlier version has none of those keys,
+    /// reads as it always played, and is written back as version 6.
+    public static let currentVersion = 6
 
     public enum SavingError: Error, Equatable {
         /// Written by a later version of the app, in a format this one does not know.
@@ -50,6 +51,7 @@ extension PlayPattern {
             track.volume = source.volume.isFinite ? min(max(source.volume, 0), 1) : 0.8
             track.pan = source.pan.isFinite ? min(max(source.pan, -1), 1) : 0
             track.echo = source.echo.flatMap { $0 > 0 ? min($0, 1) : nil }
+            track.transpose = Self.usable(transpose: source.transpose, lens: source.lens)
             let part = Self.whole(Part(steps: source.steps, motion: source.motion), lens: source.lens, count: count)
             track.steps = part.steps
             track.motion = part.motion

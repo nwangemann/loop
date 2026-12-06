@@ -32,6 +32,9 @@ public enum PlayCommand: Sendable, Equatable {
     case setEcho(steps: UInt8, feedback: Float)
     /// How much of a layer goes to the echo, 0 to 1.
     case setSend(track: UInt8, echo: Float)
+    /// Semitones a synth layer sounds above where its notes are written. Notes held by hand on
+    /// the layer are let go, since their `noteOff` would no longer find them.
+    case setTranspose(track: UInt8, semitones: Int8)
     /// Put scene 0 (A) or 1 (B) on screen: the commands that follow edit it, and the loop
     /// plays it from its next start, or at once while stopped.
     case setScene(UInt8)
@@ -77,6 +80,7 @@ public struct PlayEngine: Sendable {
     private var lenses: [Lens]
     private var kits: [Int]
     private var octaves: [Int]
+    private var transposes: [Int]
     private var muted: [Bool]
     private var leftGains: [Float]
     private var rightGains: [Float]
@@ -177,6 +181,7 @@ public struct PlayEngine: Sendable {
         lenses = [Lens](repeating: .drums, count: Self.maxTracks)
         kits = [Int](repeating: -1, count: Self.maxTracks)
         octaves = [Int](repeating: 4, count: Self.maxTracks)
+        transposes = [Int](repeating: 0, count: Self.maxTracks)
         muted = [Bool](repeating: false, count: Self.maxTracks)
         leftGains = [Float](repeating: 0, count: Self.maxTracks)
         rightGains = [Float](repeating: 0, count: Self.maxTracks)
@@ -257,6 +262,7 @@ public struct PlayEngine: Sendable {
             let source = pattern.tracks[track]
             lenses[track] = source.lens
             octaves[track] = source.octave
+            transposes[track] = source.lens == .synth ? source.transpose ?? 0 : 0
             muted[track] = source.muted
             echoSends[track] = min(max(source.echo ?? 0, 0), 1)
             setGains(track, volume: source.volume, pan: source.pan)
@@ -352,6 +358,7 @@ public struct PlayEngine: Sendable {
             if arps[track].isOn { held[track].release(note: note) }
             // Drums ring out by themselves; a synth note held by hand is let go.
             guard lenses[track] == .synth else { return }
+            let note = sounding(note, track: track)
             for index in track * Self.voices..<(track + 1) * Self.voices
             where synths[index].isHeld && synths[index].note == note {
                 synths[index].release()
@@ -443,6 +450,13 @@ public struct PlayEngine: Sendable {
         case let .setSend(track, echo):
             guard Int(track) < trackCount else { return }
             echoSends[Int(track)] = min(max(echo, 0), 1)
+        case let .setTranspose(track, semitones):
+            let track = Int(track)
+            guard track < trackCount, lenses[track] == .synth else { return }
+            for index in track * Self.voices..<(track + 1) * Self.voices where synths[index].isHeld {
+                synths[index].release()
+            }
+            transposes[track] = Int(semitones)
         case let .setArp(track, arp):
             let track = Int(track)
             guard track < Self.maxTracks else { return }
@@ -741,6 +755,7 @@ public struct PlayEngine: Sendable {
     /// held by hand until its `noteOff`.
     private mutating func sound(track: Int, note: UInt8, velocity: UInt8, gateFrames: Int?) {
         if lenses[track] == .synth {
+            let note = sounding(note, track: track)
             // The voice already on this note, else a free one, else the one that started first.
             let first = track * Self.voices
             var chosen = first
@@ -774,6 +789,15 @@ public struct PlayEngine: Sendable {
         }
         drums[first + Int(note)].trigger(velocity: velocity)
     }
+
+    /// The note a synth layer sounds for one written as `note`: moved by the layer's
+    /// transposition and held within MIDI's range.
+    private func sounding(_ note: UInt8, track: Int) -> UInt8 {
+        UInt8(min(max(Int(note) + transposes[track], 0), 127))
+    }
+
+    /// Semitones a track sounds above where it is written. For tests and checks.
+    public func transpose(track: Int) -> Int { track < trackCount ? transposes[track] : 0 }
 
     // MARK: Motion
 

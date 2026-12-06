@@ -221,7 +221,7 @@ final class PlayModeUITests: XCTestCase {
         pick("6/8", from: "meter")
         XCTAssertTrue(app.buttons["Clear and change"].waitForExistence(timeout: 5))
         // The question is a popover with no Cancel button: a tap outside it says no.
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(app.buttons["Clear and change"].waitForNonExistence(timeout: 5))
         expect(element("meter"), toRead: "3/4")
         XCTAssertEqual(pad(1).value as? String, "1 hit")
@@ -329,6 +329,40 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(pad(6).label, "G3")
     }
 
+    /// A layer's transposition moves what it sounds and the names on its pads, not the notes
+    /// written in the loop; the drums have none.
+    func testALayerIsTransposed() throws {
+        launch(in: "play")
+        addLayer()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).label, "C2")
+
+        element("layer-1").tap()
+        let up = app.buttons["layer-transpose-Increment"]
+        XCTAssertTrue(up.waitForExistence(timeout: 5))
+        up.tap()
+        up.tap()
+        XCTAssertEqual(element("layer-transpose").value as? String, "2 semitones up")
+        closePopover()
+        XCTAssertTrue(up.waitForNonExistence(timeout: 5))
+
+        // The same degrees of D major, spelled as D major is, and the hit is still the pad's.
+        XCTAssertEqual((0..<3).map { pad($0).label }, ["D2", "E2", "F#2"])
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        expect(element("play-key"), toRead: "C major")
+        expectTheLoopToMove()
+
+        // Both presses are one undo.
+        app.buttons["undo"].tap()
+        XCTAssertEqual(pad(0).label, "C2")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        element("layer-0").press(forDuration: 1)
+        XCTAssertTrue(app.buttons["layer-steps"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["layer-transpose-Increment"].exists)
+    }
+
     /// The key menu, its Scale row, then a scale.
     private func chooseScale(_ scale: String) {
         element("play-key").tap()
@@ -354,7 +388,7 @@ final class PlayModeUITests: XCTestCase {
         mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(mute.value as? String, "1")
         pick("Pad", from: "layer-patch")
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
 
         XCTAssertEqual(element("layer-1").label, "Pad")
@@ -374,7 +408,7 @@ final class PlayModeUITests: XCTestCase {
         // The drums have kits instead: the same pads, with other sounds, and the last differs.
         XCTAssertEqual(pad(7).label, "Cowbell")
         pick("Deep", from: "layer-kit")
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
         XCTAssertEqual(pad(7).label, "Clave")
         XCTAssertEqual(element("layer-0").label, "Drums")
@@ -412,7 +446,7 @@ final class PlayModeUITests: XCTestCase {
         element("layer-0").tap()
         XCTAssertTrue(app.buttons["layer-steps"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["layer-motion"].exists)
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(app.buttons["layer-steps"].waitForNonExistence(timeout: 5))
         addLayer()
         pad(0).tap()
@@ -469,7 +503,7 @@ final class PlayModeUITests: XCTestCase {
         pick("Wind", from: "layer-patch")
         // The surface is the texture's own, so its settings no longer offer it.
         XCTAssertTrue(app.buttons["layer-motion"].waitForNonExistence(timeout: 5))
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(app.buttons["layer-steps"].waitForNonExistence(timeout: 5))
 
         let surface = element("motion-surface")
@@ -497,7 +531,7 @@ final class PlayModeUITests: XCTestCase {
         // Another sound, and the pads are back.
         element("layer-1").tap()
         pick("Keys", from: "layer-patch")
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(pad(0).waitForExistence(timeout: 5))
         XCTAssertFalse(surface.exists)
     }
@@ -531,7 +565,7 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(echo.value as? String, "0%")
         echo.adjust(toNormalizedSliderPosition: 0.6)
         XCTAssertNotEqual(echo.value as? String, "0%")
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(echo.waitForNonExistence(timeout: 5))
 
         pick("Effects", from: "pattern-menu")
@@ -545,7 +579,7 @@ final class PlayModeUITests: XCTestCase {
         let room = reverb.value as? String
         XCTAssertNotEqual(room, "0%")
         app.sliders["echo-tail"].adjust(toNormalizedSliderPosition: 0.2)
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(reverb.waitForNonExistence(timeout: 5))
 
         // The loop plays through them, and they are still set when the panel opens again.
@@ -556,7 +590,7 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertTrue(reverb.waitForExistence(timeout: 5))
         XCTAssertEqual(reverb.value as? String, room)
         XCTAssertTrue(app.segmentedControls["echo-time"].buttons["4 steps"].isSelected)
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(reverb.waitForNonExistence(timeout: 5))
 
         pick("Read it in Listen", from: "pattern-menu")
@@ -993,7 +1027,7 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertTrue(element("tempo-up").waitForExistence(timeout: 5))
         element("tempo-up").tap()
         expect(element("tempo-readout"), toRead: "101 BPM")
-        element("play-prompt").tap()
+        closePopover()
 
         addLayer()
         addLayer()
@@ -1024,6 +1058,12 @@ final class PlayModeUITests: XCTestCase {
         let item = app.buttons[choice]
         XCTAssertTrue(item.waitForExistence(timeout: 5), "no \(choice) in \(menu)")
         item.tap()
+    }
+
+    /// Close a popover by a tap on the empty strip between the status line and the tools, which
+    /// no popover reaches. (A synth layer's settings cover the status line itself.)
+    private func closePopover() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)).tap()
     }
 
     private func pad(_ index: Int) -> XCUIElement {

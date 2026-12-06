@@ -96,6 +96,8 @@ public struct PlayPattern: Sendable, Codable, Equatable {
     public static let swingRange = 0.0...0.4
     /// The octaves a synth layer's lowest pad can sit in.
     public static let octaveRange = 1...6
+    /// Semitones a synth layer can be moved up or down as it sounds.
+    public static let transposeRange = -12...12
 
     public struct Track: Sendable, Codable, Equatable {
         public var lens: Lens
@@ -114,6 +116,10 @@ public struct PlayPattern: Sendable, Codable, Equatable {
         public var motion: [Motion?]?
         /// How much of the layer goes to the echo, up to 1; nil for none.
         public var echo: Float?
+        /// Semitones every note of the layer sounds above (or below) where it is written; nil
+        /// for none. Synth only. The notes in the loop and on the pads stay as written, so
+        /// taking it away gives the part back as it was.
+        public var transpose: Int?
 
         public init(
             lens: Lens, patch: Int = 0, octave: Int = 4, volume: Float = 0.8, pan: Float = 0, muted: Bool = false,

@@ -183,8 +183,15 @@ extension PlayPattern {
         track.volume = min(max(track.volume, 0), 1)
         track.pan = min(max(track.pan, -1), 1)
         track.echo = track.echo.flatMap { $0 > 0 ? min($0, 1) : nil }
+        track.transpose = Self.usable(transpose: track.transpose, lens: track.lens)
         pattern.tracks[index] = track
         return pattern
+    }
+
+    /// A layer's transposition held to its range: none on the drums, and none for 0.
+    static func usable(transpose: Int?, lens: Lens) -> Int? {
+        guard lens == .synth, let transpose, transpose != 0 else { return nil }
+        return min(max(transpose, transposeRange.lowerBound), transposeRange.upperBound)
     }
 
     /// The layer's sound is a texture, played from the surface and not the pads.
@@ -298,6 +305,9 @@ extension PlayPattern {
                         volume: after.volume, pan: after.pan, muted: after.muted))
             }
             if before.echo != after.echo { commands.append(.setSend(track: track, echo: after.echo ?? 0)) }
+            if before.transpose != after.transpose {
+                commands.append(.setTranspose(track: track, semitones: Int8(clamping: after.transpose ?? 0)))
+            }
             if before.motion != after.motion {
                 if let lane = after.motion {
                     for step in lane.indices where before.motion?[step] != lane[step] {

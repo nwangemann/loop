@@ -111,7 +111,7 @@ import Testing
             "steps":[[{"note":0,"velocity":90,"length":1,"offset":0}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]}]}
             """
         let pattern = try PlayPattern.decoded(from: Data(old.utf8))
-        #expect(pattern.version == 5)
+        #expect(pattern.version == PlayPattern.currentVersion)
         #expect(!pattern.hasScenes)
         #expect(pattern.sceneIndex == 0)
         #expect(pattern == PlayPattern(tempo: 120).adding(Hit(note: 0, velocity: 90), track: 0, step: 0))
