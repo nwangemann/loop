@@ -208,7 +208,7 @@ function scaleFlats(tonic: number, scale: Scale): boolean {
 }
 
 /**
- * Every scale the play mode's pads can be laid out in: each of the twelve tonics with each
+ * Every scale Create mode's pads can be laid out in: each of the twelve tonics with each
  * mode and pentatonic, named like a key ("Eb dorian", "A minor pentatonic"), with its degrees
  * as `scale` gives them. Major first. One call, so the app need not ask 108 times.
  */
@@ -231,7 +231,7 @@ export function padKeys(): string {
 }
 
 /**
- * A scale for the play mode's pads: each degree's distance from the tonic in semitones, and
+ * A scale for Create mode's pads: each degree's distance from the tonic in semitones, and
  * its note name spelled as the scale is written (Bb, not A#, in F major and in C mixolydian).
  */
 export function scale(tonic: number, mode: Scale): string {

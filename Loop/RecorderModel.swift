@@ -16,7 +16,7 @@ final class RecorderModel: AudioBreaksDelegate {
     }
 
     private(set) var phase: Phase = .idle
-    /// Audio handed over by the play mode, waiting for Listen's audio to be up.
+    /// Audio handed over by Create mode, waiting for Analyze's audio to be up.
     @ObservationIgnored private var handedOver: (Audio, LoopReading.Reading)?
     /// The reading of the playing loop (analysis, readings, corrections, reruns); set once the
     /// analysis script has loaded.
@@ -265,9 +265,9 @@ final class RecorderModel: AudioBreaksDelegate {
         }
     }
 
-    /// Play audio made elsewhere in the app (a pattern from the play mode) as the loop, read
-    /// with the beats its maker knows it has. Listen may be off screen, or never yet shown:
-    /// the audio waits until Listen's own audio is up.
+    /// Play audio made elsewhere in the app (a pattern from Create mode) as the loop, read
+    /// with the beats its maker knows it has. Analyze may be off screen, or never yet shown:
+    /// the audio waits until Analyze's own audio is up.
     func open(audio: Audio, beats: Int, beatsPerBar: Int) {
         handedOver = (audio, LoopReading.Reading(beats: beats, beatsPerBar: beatsPerBar))
         takeHandedOver()

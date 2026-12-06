@@ -32,17 +32,20 @@ struct LayerStrip: View {
     private func chip(_ index: Int) -> some View {
         let track = model.pattern.tracks[index]
         let isSelected = index == model.selectedTrack
+        let tint = model.pattern.layerTints[index].color
         return Button {
             if isSelected { settings = index } else { model.selectLayer(index) }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                // The layer's colour is on its chip whether or not it has the pads.
+                Circle().fill(tint).frame(width: 8, height: 8)
                 if track.muted { Image(systemName: "speaker.slash.fill").imageScale(.small) }
                 Text(model.pattern.trackName(index))
             }
             .opacity(track.muted ? 0.6 : 1)
         }
         .buttonStyle(.bordered)
-        .tint(isSelected ? .accentColor : .secondary)
+        .tint(isSelected ? tint : .secondary)
         .simultaneousGesture(
             LongPressGesture().onEnded { _ in
                 model.selectLayer(index)

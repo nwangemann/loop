@@ -16,7 +16,7 @@ struct BackingPicker: View {
                 if loops.isEmpty, !model.isBacked {
                     ContentUnavailableView(
                         "No saved loops", systemImage: "waveform",
-                        description: Text("Record a loop in Listen and save it to play over it here."))
+                        description: Text("Record a loop in Analyze and save it to play over it here."))
                 } else {
                     List {
                         if let backing = model.pattern.backing { current(backing) }

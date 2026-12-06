@@ -26,6 +26,8 @@ struct PadGrid: View {
     var body: some View {
         let names = model.padNames
         let notes = model.padNotes
+        let tints = model.pattern.layerTints
+        let tint = tints.indices.contains(model.selectedTrack) ? tints[model.selectedTrack].color : Color.secondary
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             ForEach(0..<names.count / Self.columns, id: \.self) { row in
                 GridRow {
@@ -33,7 +35,7 @@ struct PadGrid: View {
                         let pad = row * Self.columns + column
                         Pad(
                             name: names[pad], hits: model.pattern.hitCount(track: model.selectedTrack, note: notes[pad]),
-                            isLit: lights.lit & (1 << pad) != 0,
+                            isLit: lights.lit & (1 << pad) != 0, tint: tint,
                             down: { model.padDown(pad, loudness: $0) }, up: { model.padUp(pad) }
                         )
                         .accessibilityIdentifier("pad-\(pad)")
@@ -104,7 +106,7 @@ struct PadTools: View {
                 }
             }
             .pickerStyle(.menu)
-            .accessibilityIdentifier("play-scale")
+            .accessibilityIdentifier("create-scale")
             Section {
                 ForEach(model.keyNames.filter { $0.mode == model.pattern.mode }) { key in
                     Button(key.name) { model.setKey(key) }
@@ -119,7 +121,7 @@ struct PadTools: View {
             }
         }
         .accessibilityLabel(model.keyName)
-        .accessibilityIdentifier("play-key")
+        .accessibilityIdentifier("create-key")
 
         Button("Octave down", systemImage: "minus") { model.shiftOctave(by: -1) }
             .disabled(octave <= PlayPattern.octaveRange.lowerBound)
@@ -215,20 +217,32 @@ private struct Pad: View {
     let hits: Int
     /// The loop is playing one of its hits now.
     let isLit: Bool
+    /// The colour of the layer that has the pads.
+    let tint: Color
     /// Called once as a finger lands, with how hard to play from 0 to 1.
     let down: (Double) -> Void
     let up: () -> Void
 
     @State private var isDown = false
+    /// Counts the touches, so each one sets off the glow and the tap that is felt.
+    @State private var touches = 0
+    /// Where the last touch landed, and how hard from 0 to 1: the glow starts there, as bright.
+    @State private var touchPoint = UnitPoint.center
+    @State private var touchLoudness = 0.8
+
+    private static let shape = RoundedRectangle(cornerRadius: 14)
+    /// The glow is there almost at once and gone in a fifth of a second.
+    private static func glowAnimation(_ phase: Double) -> Animation {
+        phase > 0 ? .linear(duration: 0.03) : .easeOut(duration: 0.22)
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            RoundedRectangle(cornerRadius: 14)
-                .fill(isDown || isLit ? Color.accentColor : Color.primary.opacity(hits > 0 ? 0.2 : 0.1))
+            Color.clear
                 .overlay(alignment: .bottomLeading) {
                     Text(name)
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(isDown || isLit ? Color.white : Color.secondary)
+                        .foregroundStyle(isDown || isLit ? Color.white : Color.primary.opacity(0.75))
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
                         .padding(8)
@@ -242,12 +256,48 @@ private struct Pad: View {
                             isDown = true
                             // Phones do not feel pressure: nearer the top of the pad is louder.
                             let height = max(1, proxy.size.height)
-                            down(1 - min(max(touch.startLocation.y / height, 0), 1))
+                            let loudness = 1 - min(max(touch.startLocation.y / height, 0), 1)
+                            touchPoint = UnitPoint(
+                                x: min(max(touch.startLocation.x / max(1, proxy.size.width), 0), 1), y: 1 - loudness)
+                            touchLoudness = loudness
+                            touches += 1
+                            down(loudness)
                         }
                         .onEnded { _ in
                             isDown = false
                             up()
-                        })
+                        }
+                )
+                // A pad with hits in the loop holds more of the colour; one sounding, all of it.
+                .modifier(PadSurface(tint: tint, strength: isDown || isLit ? 0.9 : hits > 0 ? 0.45 : 0.2))
+                // A touch blooms from where the finger landed, brighter the harder it played.
+                .overlay {
+                    RadialGradient(
+                        colors: [.white.opacity(0.75), tint, tint.opacity(0)], center: touchPoint, startRadius: 0,
+                        endRadius: 80
+                    )
+                    .clipShape(Self.shape)
+                    .allowsHitTesting(false)
+                    .phaseAnimator([0.0, 1.0], trigger: touches) { glow, phase in
+                        glow.opacity(phase * (0.5 + 0.5 * touchLoudness))
+                    } animation: {
+                        Self.glowAnimation($0)
+                    }
+                }
+                // And the pad throws its colour round itself: for a touch, and while it sounds.
+                .background {
+                    Self.shape.fill(tint)
+                        .blur(radius: 12)
+                        .phaseAnimator([0.0, 1.0], trigger: touches) { halo, phase in
+                            halo.opacity(max(phase * (0.4 + 0.4 * touchLoudness), isLit ? 0.45 : 0))
+                        } animation: {
+                            Self.glowAnimation($0)
+                        }
+                        .animation(.easeOut(duration: 0.2), value: isLit)
+                }
+                .sensoryFeedback(trigger: touches) { _, _ in
+                    .impact(weight: .light, intensity: 0.4 + 0.6 * touchLoudness)
+                }
         }
         .frame(height: 84)
         // The name is fixed in a pad of fixed size.
@@ -259,6 +309,31 @@ private struct Pad: View {
         .accessibilityAction {
             down(0.8)
             up()
+        }
+    }
+}
+
+/// A pad's face: glass tinted with its layer's colour where the system has glass (iOS 26), and
+/// before that a tinted material with a lit edge.
+private struct PadSurface: ViewModifier {
+    let tint: Color
+    /// How much of the colour the pad holds, from 0 to 1.
+    let strength: Double
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 14)
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.tint(tint.opacity(strength)).interactive(), in: shape)
+        } else {
+            content.background {
+                shape.fill(.ultraThinMaterial)
+                    .overlay(shape.fill(tint.opacity(strength)))
+                    .overlay(
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(0.35), .white.opacity(0.04)], startPoint: .top, endPoint: .bottom),
+                            lineWidth: 1))
+            }
         }
     }
 }

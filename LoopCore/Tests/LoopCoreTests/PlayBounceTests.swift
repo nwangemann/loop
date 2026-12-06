@@ -55,7 +55,7 @@ import Testing
         #expect(PlayBounce.render(pattern).samples.allSatisfy { $0 == 0 })
     }
 
-    /// The bridge to the analysis: four bars of C, G, Am, F made in play mode and bounced are
+    /// The bridge to the analysis: four bars of C, G, Am, F made in Create mode and bounced are
     /// read as that, at the tempo and in the key they were made in.
     @Test func aBouncedPatternIsReadByTheAnalysis() async throws {
         var pattern = PlayPattern(tempo: 100, bars: 4)

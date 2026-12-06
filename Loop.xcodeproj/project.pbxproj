@@ -274,7 +274,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Loop;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Loop listens while it is open, so a loop can start on your first tap. Loops are played back and analysed on your phone, and leave it only when you share them.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Analyze records from the microphone while it is on screen, so a loop can start on your first tap. Loops are played back and analysed on your phone, and leave it only when you share them.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -300,7 +300,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Loop;
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Loop listens while it is open, so a loop can start on your first tap. Loops are played back and analysed on your phone, and leave it only when you share them.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Analyze records from the microphone while it is on screen, so a loop can start on your first tap. Loops are played back and analysed on your phone, and leave it only when you share them.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = (

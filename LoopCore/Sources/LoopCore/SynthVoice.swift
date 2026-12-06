@@ -47,6 +47,8 @@ public struct SynthPatch: Sendable, Equatable {
     /// A texture: a sound to hold and sweep, played from the surface that moves its filter and
     /// not from the pads.
     public var isTexture = false
+    /// The colour the screen draws the sound in is its family's.
+    public var family = SoundFamily.keys
 
     /// New patches go at the end: a saved pattern keeps its patch by its place here.
     public static let all = [
@@ -55,37 +57,39 @@ public struct SynthPatch: Sendable, Equatable {
             decay: 0.25, sustain: 0, release: 0.15),
         SynthPatch(
             name: "Bass", wave: .square, extraWave: .sine, extraOctave: -1, extraLevel: 0.6, cutoff: 400, q: 1,
-            filterOctaves: 2, filterDecay: 0.15, attack: 0.003, decay: 0.2, sustain: 0.6, release: 0.1, level: 0.45),
+            filterOctaves: 2, filterDecay: 0.15, attack: 0.003, decay: 0.2, sustain: 0.6, release: 0.1, level: 0.45,
+            family: .bass),
         SynthPatch(
             name: "Lead", wave: .saw, detuneCents: 8, cutoff: 2500, q: 1.5, filterOctaves: 1, filterDecay: 0.3,
-            attack: 0.005, decay: 0.3, sustain: 0.8, release: 0.2),
+            attack: 0.005, decay: 0.3, sustain: 0.8, release: 0.2, family: .lead),
         SynthPatch(
             name: "Pad", wave: .saw, detuneCents: 12, cutoff: 1500, q: 0.8, filterOctaves: 0.5, filterDecay: 1,
-            attack: 0.4, decay: 0.5, sustain: 0.8, release: 0.8, level: 0.3),
+            attack: 0.4, decay: 0.5, sustain: 0.8, release: 0.8, level: 0.3, family: .pad),
         SynthPatch(
             name: "Keys", wave: .triangle, extraWave: .sine, extraOctave: 1, extraLevel: 0.3, cutoff: 3000, q: 0.7,
             filterOctaves: 1, filterDecay: 0.4, attack: 0.002, decay: 0.6, sustain: 0.2, release: 0.3, level: 0.45),
         SynthPatch(
             name: "Sub", wave: .sine, extraWave: .triangle, extraOctave: 1, extraLevel: 0.15, cutoff: 900, q: 0.7,
-            attack: 0.004, decay: 0.3, sustain: 0.85, release: 0.12, level: 0.5),
+            attack: 0.004, decay: 0.3, sustain: 0.85, release: 0.12, level: 0.5, family: .bass),
         SynthPatch(
             name: "Organ", wave: .square, extraWave: .sine, extraOctave: 1, extraLevel: 0.5, cutoff: 2200, q: 0.7,
             attack: 0.004, decay: 0.1, sustain: 1, release: 0.06, level: 0.3),
         SynthPatch(
             name: "Strings", wave: .saw, detuneCents: 18, cutoff: 2800, q: 0.6, filterOctaves: 0.3,
-            filterDecay: 0.8, attack: 0.15, decay: 0.4, sustain: 0.85, release: 0.5, level: 0.3),
+            filterDecay: 0.8, attack: 0.15, decay: 0.4, sustain: 0.85, release: 0.5, level: 0.3, family: .pad),
         SynthPatch(
             name: "E-piano", fmRatio: 1, fmIndex: 1.6, fmDecay: 0.15, fmSustain: 0.2, cutoff: 9000, q: 0.7,
             attack: 0.002, decay: 0.9, sustain: 0.15, release: 0.25, level: 0.4),
         SynthPatch(
             name: "Bell", fmRatio: 3.5, fmIndex: 2, fmDecay: 0.25, fmSustain: 0.1, cutoff: 12_000, q: 0.7,
-            attack: 0.001, decay: 1.4, sustain: 0, release: 0.9, level: 0.35),
+            attack: 0.001, decay: 1.4, sustain: 0, release: 0.9, level: 0.35, family: .lead),
         SynthPatch(
             name: "Wind", wave: .noise, cutoff: 700, q: 2.5, attack: 0.5, decay: 0.5, sustain: 1, release: 1.2,
-            level: 0.25, isTexture: true),
+            level: 0.25, isTexture: true, family: .texture),
         SynthPatch(
             name: "Drone", wave: .saw, detuneCents: 10, extraWave: .saw, extraOctave: -1, extraLevel: 0.35,
-            cutoff: 500, q: 1.5, attack: 0.8, decay: 1, sustain: 0.9, release: 1.5, level: 0.28, isTexture: true),
+            cutoff: 500, q: 1.5, attack: 0.8, decay: 1, sustain: 0.9, release: 1.5, level: 0.28, isTexture: true,
+            family: .texture),
     ]
 }
 

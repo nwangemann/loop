@@ -5,7 +5,7 @@
 
 ## Context
 
-A loop made in the play mode is not audio: it is a `PlayPattern`, a small value (tempo, meter, length, key, and up to four layers of hits on a grid) that the engine plays by synthesis. A player expects two things of it. What is on the pads should still be there when the app is opened again, without having been asked to save. And a pattern worth keeping should be kept by name, listed, opened and deleted, as loops are ([ADR 0003](0003-saved-loops.md)).
+A loop made in Create mode is not audio: it is a `PlayPattern`, a small value (tempo, meter, length, key, and up to four layers of hits on a grid) that the engine plays by synthesis. A player expects two things of it. What is on the pads should still be there when the app is opened again, without having been asked to save. And a pattern worth keeping should be kept by name, listed, opened and deleted, as loops are ([ADR 0003](0003-saved-loops.md)).
 
 ## Options
 

@@ -5,7 +5,7 @@
 #   With no id, runs on the simulator named $LOOP_SIMULATOR_NAME (default "iPhone 17").
 #   With nothing after the id, runs every UI test (about 14 minutes). Otherwise only what is
 #   named, each one of:
-#     play | listen          the tests of one mode (PlayModeUITests, LoopFlowUITests)
+#     create | analyze       the tests of one mode (CreateModeUITests, AnalyzeModeUITests)
 #     testSomething          one test, found by name in LoopUITests/
 #     SomeClass/testSomething
 set -eu
@@ -21,8 +21,8 @@ fi
 only=""
 for what in "$@"; do
   case "$what" in
-    play) only="$only -only-testing:LoopUITests/PlayModeUITests" ;;
-    listen) only="$only -only-testing:LoopUITests/LoopFlowUITests" ;;
+    create) only="$only -only-testing:LoopUITests/CreateModeUITests" ;;
+    analyze) only="$only -only-testing:LoopUITests/AnalyzeModeUITests" ;;
     */*) only="$only -only-testing:LoopUITests/$what" ;;
     *)
       file=$(grep -l "func $what()" LoopUITests/*.swift | head -1)

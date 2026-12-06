@@ -6,7 +6,7 @@ import SwiftUI
 /// All can change while the loop plays.
 struct PlaySetup: View {
     let model: PlayModel
-    var readInListen: () -> Void = {}
+    var readInAnalyze: () -> Void = {}
     @State private var showsTempo = false
     /// The meter chosen while the loop has hits, waiting for the player to agree to lose them.
     @State private var pendingMeter: Meter?
@@ -60,7 +60,7 @@ struct PlaySetup: View {
                         showsBacking = true
                     }
                 }
-                Button("Read it in Listen", systemImage: "waveform") { readInListen() }
+                Button("Read it in Analyze", systemImage: "waveform") { readInAnalyze() }
                     .disabled(model.pattern.sceneIsEmpty)
                 Button("Effects", systemImage: "dot.radiowaves.left.and.right") { showsEffects = true }
             } label: {

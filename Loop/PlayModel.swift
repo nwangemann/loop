@@ -132,7 +132,7 @@ final class PlayModel: AudioBreaksDelegate {
         do {
             try audio.start()
         } catch {
-            Log.audio.error("Play audio did not start: \(error, privacy: .public)")
+            Log.audio.error("Create audio did not start: \(error, privacy: .public)")
             failure = "The audio could not start. Close other audio apps and try again."
             return
         }
@@ -155,7 +155,7 @@ final class PlayModel: AudioBreaksDelegate {
             scales = Dictionary(names.map { ($0.id, $0.scale) }) { first, _ in first }
         } catch {
             // The drums need no theory; only the synth layers are lost.
-            Log.analysis.fault("Play mode could not load its scales: \(error, privacy: .public)")
+            Log.analysis.fault("Create mode could not load its scales: \(error, privacy: .public)")
         }
     }
 
@@ -313,7 +313,7 @@ final class PlayModel: AudioBreaksDelegate {
         }
     }
 
-    /// The loop may have been deleted in Listen while this mode was away.
+    /// The loop may have been deleted in Analyze while this mode was away.
     private func checkBacking() {
         guard let id = pattern.backing?.loop, library?.savedLoop(id) == nil else { return }
         // Not the loop the pattern names, so `loadBacking` looks for it again and finds none.
@@ -873,10 +873,16 @@ final class PlayModel: AudioBreaksDelegate {
         collectWhileRepeating()
     }
 
+    /// The taps the ring is still answering. Not observed: the ring reads it as it draws.
+    @ObservationIgnored let ringTaps = RingTaps()
+    /// The step the tap being handled was written to, if it was written.
+    @ObservationIgnored private var tapStep: Int?
+
     /// A finger came down on a pad: sound it now and write it to the step nearest what the
     /// player was hearing. The first tap of a stopped loop starts it, with that hit on step 0.
     /// `loudness` runs from 0 to 1.
     func padDown(_ pad: Int, loudness: Double = 0.8) {
+        defer { tapStep = nil }
         let notes = padNotes
         guard isRunning, notes.indices.contains(pad) else { return }
         if isErasing {
@@ -885,6 +891,8 @@ final class PlayModel: AudioBreaksDelegate {
             return
         }
         let track = UInt8(selectedTrack)
+        // Whichever way the pad is played from here, the ring answers the tap.
+        defer { ripple(loudness: loudness) }
         let velocity = UInt8(70 + (min(max(loudness, 0), 1) * 57).rounded())
         let hit = Hit(note: notes[pad], velocity: velocity)
         if arp.isOn {
@@ -916,6 +924,7 @@ final class PlayModel: AudioBreaksDelegate {
         } else {
             step = 0
         }
+        tapStep = step
         held[pad] = Held(track: selectedTrack, note: hit.note, step: step, since: audio.now())
         history.remember(pattern)
         pattern = pattern.adding(hit, track: selectedTrack, step: step)
@@ -927,6 +936,14 @@ final class PlayModel: AudioBreaksDelegate {
             isPlaying = true
             renderer.send(.setPlaying(true))
         }
+    }
+
+    /// Put a ripple on the ring for a tap on the pads' layer: on the step the tap was written
+    /// to, or with nothing written where the loop is being heard.
+    private func ripple(loudness: Double) {
+        let timing = pattern.timing
+        let frame = tapStep.map { Double(timing.triggerFrame($0)) } ?? (isPlaying ? heardFrame() ?? 0 : 0)
+        ringTaps.add(layer: selectedTrack, fraction: frame / Double(max(1, timing.loopFrames)), loudness: loudness)
     }
 
     /// The finger lifted. Drums ring out by themselves; a held synth note lets go, and the note
@@ -975,7 +992,7 @@ final class PlayModel: AudioBreaksDelegate {
         audio.suspend()
         isRunning = false
         isPaused = true
-        Log.audio.notice("Interruption ended without resume: play paused")
+        Log.audio.notice("Interruption ended without resume: Create paused")
     }
 
     func audioReturned() {
@@ -984,7 +1001,7 @@ final class PlayModel: AudioBreaksDelegate {
             try audio.resume()
             failure = nil
         } catch {
-            Log.audio.error("Play audio did not restart: \(error, privacy: .public)")
+            Log.audio.error("Create audio did not restart: \(error, privacy: .public)")
             failure = "The audio could not start. Close other audio apps and try again."
         }
         isRunning = audio.isRunning
@@ -1004,9 +1021,9 @@ final class PlayModel: AudioBreaksDelegate {
         do {
             try audio.rebuild()
             failure = nil
-            Log.audio.notice("Play audio rebuilt after a media services reset")
+            Log.audio.notice("Create audio rebuilt after a media services reset")
         } catch {
-            Log.audio.error("Play audio did not rebuild: \(error, privacy: .public)")
+            Log.audio.error("Create audio did not rebuild: \(error, privacy: .public)")
             failure = "The audio could not start. Close other audio apps and try again."
         }
         isRunning = audio.isRunning

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Write the play mode's sounds as WAV files, to listen to on the Mac without the app:
+# Write Create mode's sounds as WAV files, to listen to on the Mac without the app:
 # each drum pad, the kit, each synth patch and a short demo loop.
 #
 # usage: scripts/audition.sh [folder]     (default build/audition)

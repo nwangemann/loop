@@ -1,11 +1,11 @@
-# 5. Play mode: synthesized sound and an engine of our own
+# 5. Create mode: synthesized sound and an engine of our own
 
 - Status: accepted
 - Date: 2026-12-05
 
 ## Context
 
-The play mode makes a loop from pads: drums and synths on a grid of steps, played live into a loop that is already going round. That needs sounds, something that fires them on time, and a way to change the loop while it plays without the audio stumbling. The project's standing rules bear on each: no third-party dependencies, Swift 6 strict concurrency with no unchecked escapes, and everything that is not UI in `LoopCore`, tested on the Mac.
+Create mode makes a loop from pads: drums and synths on a grid of steps, played live into a loop that is already going round. That needs sounds, something that fires them on time, and a way to change the loop while it plays without the audio stumbling. The project's standing rules bear on each: no third-party dependencies, Swift 6 strict concurrency with no unchecked escapes, and everything that is not UI in `LoopCore`, tested on the Mac.
 
 ## Options
 
@@ -24,7 +24,7 @@ The play mode makes a loop from pads: drums and synths on a grid of steps, playe
 ## Consequences
 
 - The drums sound electronic, not acoustic. That suits a pattern maker; recorded kits or instruments would be a later decision with its own cost in bundle size (about 1 MB for one kit of one-shots, several for a multisampled instrument).
-- A pattern is a small value (`PlayPattern`), so saving it is JSON ([ADR 0006](0006-saved-patterns.md)), an undo is a copy, and turning it into audio for Listen is a second offline engine run over it (`PlayBounce`).
-- The play mode needs iOS 18 for `Synchronization`, which was already the app's minimum.
+- A pattern is a small value (`PlayPattern`), so saving it is JSON ([ADR 0006](0006-saved-patterns.md)), an undo is a copy, and turning it into audio for Analyze is a second offline engine run over it (`PlayBounce`).
+- Create mode needs iOS 18 for `Synchronization`, which was already the app's minimum.
 - A load during play can cost one silent buffer of a few milliseconds. It happens only on a change of structure, which the player has just asked for.
 - How the sounds are judged by ear, and how the timing feels under a finger on a phone, cannot be settled by tests: the tests hold that hits fire on their frames and that a tap lands on the step nearest what was heard.
