@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create mode's layers have colours. A layer's chip carries the colour of its sound's family: drums amber, bass blue, keys violet, lead magenta, pad green, texture cyan, so a bass is blue in whichever layer it sits. A second layer of the same family takes a shade nearer the text colour. The accent colour now marks only the transport, Record and Erase.
+
 - The modes are renamed, and the app is described as what it now is: a loop-based sandbox for exploring music theory, by analysing recorded loops and by building loops from pads. Listen is now **Analyze** and Play is now **Create**, on the mode switch, in "Read it in Analyze" and throughout the documentation; the entries below use the new names. The launch argument is `-mode analyze` or `-mode create`, and a mode remembered under its old name still opens. `ui-test.sh` takes `analyze` or `create`, the UI test classes are `AnalyzeModeUITests` and `CreateModeUITests`, and Create's accessibility identifiers begin `create-`. The microphone prompt says that Analyze records while it is on screen. Create's types in the code keep the prefix `Play…`.
 
 - Create mode's backing loop can be transposed: a Transpose stepper in the Backing loop sheet moves the recorded loop up or down by semitones, up to an octave, without changing its length, and the pads' key moves with it. The shift is worked out once when it is chosen, not while the loop plays; the loop carries on at its old pitch for the moment that takes. It is saved with the pattern.
