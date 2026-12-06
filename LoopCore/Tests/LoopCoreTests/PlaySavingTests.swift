@@ -27,8 +27,35 @@ import Testing
     @Test func aLaterFormatAndRubbishAreRefused() throws {
         var later = busy
         later.version = PlayPattern.currentVersion + 1
-        #expect(throws: PlayPattern.SavingError.newerVersion(2)) { try PlayPattern.decoded(from: later.encoded()) }
+        #expect(throws: PlayPattern.SavingError.newerVersion(PlayPattern.currentVersion + 1)) { try PlayPattern.decoded(from: later.encoded()) }
         #expect(throws: (any Error).self) { try PlayPattern.decoded(from: Data("not a pattern".utf8)) }
+    }
+
+    /// A pattern saved before hits had a chance and a ratchet: the JSON has neither key.
+    @Test func aVersionOnePatternIsRead() throws {
+        let old = """
+            {"version":1,"tempo":120,"meter":{"beatsPerBar":4,"stepsPerBeat":4},"bars":1,"swing":0,"tonic":0,\
+            "mode":"major","tracks":[{"lens":"drums","patch":0,"octave":4,"volume":0.8,"pan":0,"muted":false,\
+            "steps":[[{"note":0,"velocity":90,"length":1,"offset":0}],[],[],[],[],[],[],[],[],[],[],[],[],[],[],[]]}]}
+            """
+        let pattern = try PlayPattern.decoded(from: Data(old.utf8))
+        #expect(pattern.version == PlayPattern.currentVersion)
+        #expect(pattern.tracks[0].steps[0] == [Hit(note: 0, velocity: 90)])
+        #expect(pattern == PlayPattern(tempo: 120).adding(Hit(note: 0, velocity: 90), track: 0, step: 0))
+    }
+
+    @Test func chanceAndRatchetAreSavedAndHeldToTheirRanges() throws {
+        let pattern = PlayPattern()
+            .adding(Hit(note: 0, chance: 50, ratchet: 3), track: 0, step: 0)
+            .adding(Hit(note: 1), track: 0, step: 1)
+        #expect(try PlayPattern.decoded(from: pattern.encoded()) == pattern)
+        // A hit without them writes no keys for them.
+        #expect(!String(decoding: try PlayPattern().adding(Hit(note: 1), track: 0, step: 1).encoded(), as: UTF8.self)
+            .contains("chance"))
+
+        var damaged = pattern
+        damaged.tracks[0].steps[0] = [Hit(note: 0, chance: 0, ratchet: 9), Hit(note: 1, chance: 100, ratchet: 1)]
+        #expect(damaged.validated().tracks[0].steps[0] == [Hit(note: 0, chance: 1, ratchet: 4), Hit(note: 1)])
     }
 
     /// A damaged file must not reach the engine with a grid of the wrong shape.

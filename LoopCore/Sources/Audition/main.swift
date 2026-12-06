@@ -40,10 +40,12 @@ struct Take {
 func slug(_ name: String) -> String { name.lowercased().replacingOccurrences(of: " ", with: "-") }
 
 // Drums: each pad alone, then the kit in order.
-for kit in DrumKit.all {
-    var whole = Take()
+for (index, kit) in DrumKit.all.enumerated() {
+    var pattern = PlayPattern()
+    pattern.tracks[0].patch = index
+    var whole = Take(pattern)
     for (pad, patch) in kit.pads.enumerated() {
-        var take = Take()
+        var take = Take(pattern)
         for velocity in [60, 100, 127] as [UInt8] {
             take.engine.apply(.noteOn(track: 0, note: UInt8(pad), velocity: velocity))
             take.run(0.75)

@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Play mode's backing loop can be transposed: a Transpose stepper in the Backing loop sheet moves the recorded loop up or down by semitones, up to an octave, without changing its length, and the pads' key moves with it. The shift is worked out once when it is chosen, not while the loop plays; the loop carries on at its old pitch for the moment that takes. It is saved with the pattern.
+
+- Play mode's backing loop: "Backing loop" in the pattern menu lists the loops saved in Listen, and a tap puts one under the pattern. The pattern takes the length and the exact tempo that make one pass as long as the loop, the pads take the loop's key, and an empty pattern takes its meter; tempo, length and meter then stand still until the loop is removed. The loop has its own volume and mute, starts and stops with the pattern, and is saved with it (by reference: the audio stays in the library, and a pattern whose loop has been deleted opens without one and says so). "Read it in Listen" reads the pattern and the loop together. Saved patterns are now format version 7; older ones open as they were. In LoopCore the engine plays one pass of the audio to one pass of the pattern at any tempo (`PlayEngine.setBacking`, `PlayRenderer.loadBacking`).
+
+- Play mode's transpose: a synth layer's settings have a Transpose stepper, up to an octave either way in semitones. It moves what the layer sounds, at once and while the loop plays; the notes written in the loop are untouched, so setting it back to 0 gives the part back. The pads are named for what is heard. Saved patterns are now format version 6; older ones open as they were.
+
+- Play mode's pads can be laid out in more scales: the seven modes (major, dorian, phrygian, lydian, mixolydian, minor, locrian) and the major and minor pentatonic, on any note. The key menu has a Scale row and the twelve tonics of the scale in use. A pentatonic has five notes, so eight pads reach past the octave. The scales and their spelling come from soundscape.
+
+- Play mode's textures: two sounds to hold and sweep, Wind (filtered noise) and Drone (slow saws on the key's first note), at the end of a synth layer's Sound menu. A layer with one has the surface in its pads' place: a finger on it sounds the layer for as long as it stays, and moving it opens the filter and makes it ring. A touch starts a stopped loop, and with Record on both the held note and the sweep are kept. They are sounds of the synth layer, so saved patterns are unchanged.
+
+- Play mode's synth has an FM voice: a sine whose phase a second sine moves, brightest at the start of a note and when the pad is hit hard. Two sounds use it, E-piano and Bell, making ten. A high note gets less of it, so it does not alias.
+
+- Play mode has more sounds. The drums have three kits (Classic, Tight, Deep), chosen under "Kit" in the drum layer's settings; every kit keeps the pads in the same order, so a loop still makes sense on another kit. Synth layers have three more sounds (Sub, Organ, Strings), eight in all, and "Sound" is now a menu. All are parameter tables for the same two voices; saved patterns are unchanged.
+
+- Play mode's scenes: a loop holds two, A and B, changed with the button beside the ring. A scene is every layer's steps and motion; tempo, meter, length, key, the layers' sounds and the effects are the loop's and shared. B starts as a copy of A. The screen changes at once, and the pads, the step editor, the motion surface, Erase and "Read it in Listen" all work on the scene on screen; a loop that is going round changes on the first frame of its next pass, and a stopped one at once. Changing scene is not an edit, so undo does not step through it, but undoing an edit brings back the scene it was made in. Saved patterns are now format version 5; older ones open as they were, with one scene.
+
+- Play mode's echo and reverb. Each layer's settings have an Echo slider, its send to an echo timed in steps, so it stays in time at any tempo. "Effects" in the pattern menu sets the echo's time (2, 3 or 4 steps) and tail, and a reverb on the whole loop. Both are saved with the pattern, undo covers them, and a pattern sent to Listen is rendered with them. Saved patterns are now format version 4; older ones open as they were. Changing the meter no longer puts the key back to C major.
+
+- Play mode's motion: "Motion" in a synth layer's settings swaps the pads for a surface that sweeps the layer's filter, cutoff from left to right and resonance from bottom to top. The sound follows the finger; with Record on and the loop playing, the sweep is written to the steps that pass under it and played back on every pass, moving in a straight line between recorded steps. One undo takes back one sweep, and Erase then a touch clears a layer's motion. Saved patterns are now format version 3; older ones open as they were.
+
+- Play mode's chance, ratchets, Fill and Evolve, all in the step editor. Hold a step to give its hit a chance of playing (25, 50 or 75 in a hundred) or to make it sound two, three or four times within the step. Fill writes one pad as an even rhythm, so many hits to the bar, shifted as wanted; Evolve changes a layer a little at each press. Saved patterns are now format version 2; older ones open as they were.
+
+- Play mode's step editor: "Edit steps" in a layer's settings opens the layer as a grid, a row for each pad or note and a column for each step, one bar at a time. A tap turns a step on or off and a drag up or down on a step makes it louder or softer. It works while the loop plays, and undo covers it.
+
+- Play mode's Repeat, in the row above the pads: with it on, a held pad plays again and again on the grid (every sixteenth, eighth or quarter), and on a synth layer the held notes are played one at a time as an arpeggio (up, down, up and down, shuffled, or as played, over one to three octaves). A tap turns it on and off and a long press opens its settings; each layer has its own. With Record on the notes are written into the loop exactly as they sounded, and one undo takes back a whole hold.
+
 - Play mode is documented: a section and screenshots in the README, and [ADR 0005](docs/adr/0005-synthesized-play-engine.md) on why its sound is synthesized and its engine is our own.
 
 - "Read it in Listen" sends a play pattern to Listen as a loop, where it is named (key, chords, at the tempo it was made at) and can be saved and shared like a recorded one. Save, Patterns and Read it are in one menu in Play's settings row, which now fits a small phone.

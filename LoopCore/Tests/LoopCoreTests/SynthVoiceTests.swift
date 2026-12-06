@@ -29,8 +29,10 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
 
     private func voice(_ patch: Int) -> SynthVoice { SynthVoice(patch: SynthPatch.all[patch]) }
 
+    /// A saved pattern keeps its patch by its place in the list, so the list only grows at its end.
     @Test func patchesAreNamedAndSane() {
-        #expect(SynthPatch.all.map(\.name) == ["Pluck", "Bass", "Lead", "Pad", "Keys"])
+        #expect(SynthPatch.all.map(\.name) == ["Pluck", "Bass", "Lead", "Pad", "Keys", "Sub", "Organ", "Strings", "E-piano", "Bell", "Wind", "Drone"])
+        #expect(SynthPatch.all.filter(\.isTexture).map(\.name) == ["Wind", "Drone"])
         for patch in SynthPatch.all {
             #expect(patch.level > 0 && patch.level <= 1)
             #expect(patch.sustain >= 0 && patch.sustain <= 1)
@@ -42,8 +44,9 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
         #expect(render(&voice, frames: 1000).allSatisfy { $0 == 0 })
     }
 
-    /// The A above middle C sounds at 440 Hz, whatever the patch adds around it.
-    @Test(arguments: patches) func aIs440(patch: Int) {
+    /// The A above middle C sounds at 440 Hz, whatever the patch adds around it. (Noise has no
+    /// note: `theWindHasNoPitch`.)
+    @Test(arguments: patches.filter { SynthPatch.all[$0].wave != .noise }) func aIs440(patch: Int) {
         var voice = voice(patch)
         voice.trigger(note: 69, velocity: 127)
         #expect(abs(peakHertz(render(&voice, frames: 20_000)) - 440) <= 3)
@@ -126,6 +129,93 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
         voice.trigger(note: 24, velocity: 127)
         let low = render(&voice, frames: 24_000)
         #expect((high + low).allSatisfy { $0.isFinite && abs($0) <= 1 })
+    }
+
+    /// Noise is the same whatever the note, and spread over the spectrum, not gathered at one
+    /// frequency.
+    @Test func theWindHasNoPitch() {
+        var low = voice(10)
+        low.trigger(note: 40, velocity: 100)
+        var high = voice(10)
+        high.trigger(note: 80, velocity: 100)
+        let out = render(&low, frames: 48_000)
+        #expect(out == render(&high, frames: 48_000))
+        let energy = Spectrum(size: 16_384).magnitudes(of: out.map(Double.init), from: 24_000).map { $0 * $0 }
+        #expect((energy.max() ?? 0) < 0.1 * energy.reduce(0, +))
+    }
+
+    /// A texture swells and lingers: it is quiet in its first 50 ms and still sounds half a
+    /// second after it is let go.
+    @Test(arguments: [10, 11]) func aTextureSwellsAndLingers(patch: Int) {
+        let peak: (ArraySlice<Float>) -> Float = { $0.map(abs).max() ?? 0 }
+        var voice = voice(patch)
+        voice.trigger(note: 48, velocity: 127, gateFrames: 96_000)
+        let out = render(&voice, frames: 144_000)
+        let full = peak(out[72_000..<96_000])
+        #expect(peak(out[..<2400]) < 0.3 * full)
+        #expect(peak(out[120_000..<122_400]) > 0.2 * full)
+    }
+
+    /// An FM note starts bright and mellows: the modulator's sidebands fall away and leave the
+    /// note itself.
+    @Test(arguments: [8, 9]) func anFMNoteMellows(patch: Int) {
+        var voice = voice(patch)
+        voice.trigger(note: 57, velocity: 127)
+        let out = render(&voice, frames: 48_000).map(Double.init)
+        let spectrum = Spectrum(size: 4096)
+        let bin = PlayTiming.sampleRate / 4096
+        // The share of the energy that is not within 40 Hz of the note (220 Hz).
+        let others: (Int) -> Double = { start in
+            let energy = spectrum.magnitudes(of: out, from: start).map { $0 * $0 }
+            let near = energy.enumerated().filter { abs(Double($0.offset) * bin - 220) < 40 }.reduce(0) { $0 + $1.element }
+            return 1 - near / energy.reduce(0, +)
+        }
+        #expect(others(0) > 0.2)
+        #expect(others(40_000) < 0.5 * others(0))
+    }
+
+    /// The bell's modulator is not a harmonic of the note, so neither are its overtones.
+    @Test func theBellIsInharmonic() {
+        var bell = voice(9)
+        bell.trigger(note: 57, velocity: 127)
+        let out = render(&bell, frames: 8192).map(Double.init)
+        let magnitudes = Spectrum(size: 8192).magnitudes(of: out, from: 0)
+        let bin = PlayTiming.sampleRate / 8192
+        let level: (Double) -> Double = { hertz in
+            let centre = Int((hertz / bin).rounded())
+            return magnitudes[centre - 2...centre + 2].max() ?? 0
+        }
+        // 220 + 3.5 × 220 = 990 Hz is there; the harmonic beside it, 880 Hz, is not.
+        #expect(level(990) > 10 * level(880))
+        #expect(level(990) > 0.2 * level(220))
+    }
+
+    /// A soft FM note is duller as well as quieter: less of it is overtones.
+    @Test func aSoftFMNoteIsDuller() {
+        let overtones: (UInt8) -> Double = { velocity in
+            var voice = SynthVoice(patch: SynthPatch.all[8])
+            voice.trigger(note: 57, velocity: velocity)
+            let out = render(&voice, frames: 4096).map(Double.init)
+            let energy = Spectrum(size: 4096).magnitudes(of: out, from: 0).map { $0 * $0 }
+            let bin = PlayTiming.sampleRate / 4096
+            let high = energy.enumerated().filter { Double($0.offset) * bin > 330 }.reduce(0) { $0 + $1.element }
+            return high / energy.reduce(0, +)
+        }
+        #expect(overtones(30) < 0.6 * overtones(127))
+    }
+
+    /// The index is held down for a high note, so nothing folds back under the note. Without
+    /// the hold, the third sideband of a C8 from the bell (4186 + 3 × 14 651 Hz) comes back
+    /// from the sample rate at 139 Hz. An arpeggio over three octaves reaches that high.
+    @Test func aHighFMNoteDoesNotAlias() {
+        var bell = voice(9)
+        bell.trigger(note: 108, velocity: 127)
+        let out = render(&bell, frames: 8192).map(Double.init)
+        let magnitudes = Spectrum(size: 8192).magnitudes(of: out, from: 0)
+        let bin = PlayTiming.sampleRate / 8192
+        let peak = magnitudes.max() ?? 0
+        let below = magnitudes.enumerated().filter { Double($0.offset) * bin < 1800 }.map(\.element).max() ?? 0
+        #expect(below < 0.02 * peak)
     }
 
     /// A saw's jump is smoothed: a high note has far less energy between its harmonics than
@@ -291,6 +381,21 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
         engine.load(pad)
         let second = render(&engine, frames: 96_000).left
         var reference = playing(pad)
+        #expect(second == render(&reference, frames: 96_000).left)
+        #expect(first != second)
+    }
+
+    /// A new kit arrives with a load, like a patch, and the same pads then sound different.
+    @Test func loadingChangesTheKit() {
+        var classic = PlayPattern(tempo: 120)
+        classic.tracks[0].steps[0] = [Hit(note: 0), Hit(note: 1)]
+        var deep = classic
+        deep.tracks[0].patch = 2
+        var engine = playing(classic)
+        let first = render(&engine, frames: 96_000).left
+        engine.load(deep)
+        let second = render(&engine, frames: 96_000).left
+        var reference = playing(deep)
         #expect(second == render(&reference, frames: 96_000).left)
         #expect(first != second)
     }

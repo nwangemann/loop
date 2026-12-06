@@ -57,7 +57,16 @@ The switch at the top chooses Listen or Play. Play needs no microphone: every so
 
 - **Pads.** Tap a pad and the loop starts with that hit on its first step; later taps land on the step nearest what you were hearing. A pad sounds as your finger lands, louder nearer its top. The ring shows the loop going round with a dot for every hit.
 - **The loop.** Tempo from 60 to 200 BPM, swing, 1 to 8 bars, and a meter of 4/4, 3/4, 6/8, 5/4 or 7/8, all changeable while it plays. A longer loop repeats what you played; a new meter empties the loop, after asking. A metronome clicks on the beat.
-- **Layers.** The drums, and up to three synth layers: a bass, keys and a lead, each with mute, volume and a choice of five sounds. A synth layer's pads are the eight notes of a key you choose, from an octave you choose; hold a pad and the note is as long as you held it.
+- **Layers.** The drums, and up to three synth layers: a bass, keys and a lead, each with mute, volume and a choice of twelve sounds, from a plucked saw to an FM bell. The drums have three kits: Classic, Tight and Deep. A synth layer's pads are eight notes of a scale you choose (any of the seven modes, or a major or minor pentatonic, on any note), from an octave you choose; hold a pad and the note is as long as you held it.
+- **Repeat.** Turn it on and a held pad plays again and again in time: every sixteenth, eighth or quarter. On a synth layer, hold several pads and their notes are played one at a time as an arpeggio (up, down, up and down, shuffled, or in the order you pressed them), over one to three octaves. Touch and hold Repeat for these settings. What it plays goes into the loop as you heard it.
+- **Step editor.** "Edit steps", in a layer's settings, shows the layer as a grid: a row for each pad, a column for each step, a bar at a time. Tap a step to turn it on or off; drag up or down on it to make it louder or softer. Hold a step to give it a chance of playing (so the loop is not the same every time round) or to make it sound two, three or four times in the step.
+- **Fill and Evolve.** In the step editor, Fill writes a pad as an even rhythm, so many hits to the bar, shifted as you like; Evolve changes the layer a little each time you press it. Both undo.
+- **Motion.** "Motion", in a synth layer's settings, swaps the pads for a surface: left to right opens the sound's filter, bottom to top makes it ring. The sound follows your finger at once. While the loop plays with Record on, the sweep is kept, step by step, and played back on every pass; hold still and it stays where you are. Undo takes back a sweep, and Erase then a touch on the surface clears it.
+- **Transpose.** A synth layer's settings can move everything it plays up or down by semitones, up to an octave. The notes you played stay as you played them; set it back to 0 and the part is as it was.
+- **Backing loop.** "Backing loop" in the pattern menu puts a loop you recorded and saved in Listen under the pattern. The pattern takes the loop's length and tempo and the pads its key, so what you tap lands in time and in key with what you played into the microphone. The loop has its own volume and mute, and the tempo, length and meter stay the loop's until you remove it. It can be transposed by semitones, up to an octave either way, and the pads' key follows it.
+- **Textures.** The last two sounds, Wind and Drone, are played on that surface, not the pads: hold a finger on it and the layer sounds until you lift it, and moving the finger sweeps it. The note and the sweep both go into the loop.
+- **Scenes.** A loop has two scenes, A and B, and the button beside the ring changes between them. Each has its own notes and motion on the same layers, at the same tempo and in the same key; B starts as a copy of A, ready to be varied. The pads show the new scene at once, and the loop takes it up when it next comes round, never in the middle of a bar. Both are saved with the pattern. "Read it in Listen" sends the scene on screen.
+- **Echo and reverb.** Each layer has an Echo slider in its settings: how much of it goes to an echo that keeps time with the loop. "Effects", in the pattern menu, sets how far apart the echoes are (two, three or four steps), how long they go on, and how much reverb is on the whole loop. A pattern read in Listen has both in it.
 - **Undo, erase, record.** Undo goes back up to fifty edits. Hold Erase and tap a pad to clear it, or tap Erase twice to empty the layer. With Record off the pads only sound.
 - **Keeping it.** The pattern on the pads is still there next time. "Save" keeps it in a list of patterns to open, rename and delete ([ADR 0006](docs/adr/0006-saved-patterns.md)).
 - **Read it in Listen.** Sends the pattern to Listen as a loop, where it is named like any other (key, chords, at the tempo you made it) and can be saved and shared. A pattern of drums alone is still given a key and chords: the analysis expects harmony.
@@ -68,14 +77,14 @@ Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.
 
 ```sh
 ./scripts/check.sh     # core tests on the Mac, then a simulator build of the app and UI tests
-./scripts/ui-test.sh   # UI tests in the iOS Simulator, with the demo input
+./scripts/ui-test.sh   # every UI test in the iOS Simulator, with the demo input (about 14 minutes)
 ```
 
 To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops or patterns and keeps none. `-mutePlayback 1` plays the loop silently (the UI tests pass it). `-mode play` or `-mode listen` opens the app in that mode, whichever it was last in.
 
 On every push to `main` and every pull request, GitHub Actions runs the LoopCore tests on a hosted Mac (required) and builds the app and its UI tests for the simulator (informative: hosted runners can lag behind the iOS SDK the app needs). The UI tests run only locally.
 
-`ui-test.sh` runs on the simulator named "iPhone 17"; pass a simulator's id to use another (`./scripts/ui-test.sh <id>`), or set `LOOP_SIMULATOR_NAME`.
+`ui-test.sh` runs on the simulator named "iPhone 17"; pass a simulator's id to use another (`./scripts/ui-test.sh <id>`), or set `LOOP_SIMULATOR_NAME`. After the id, name what to run to run less: `play` or `listen` for one mode's tests, or one or more test names.
 
 The analysis script is checked in. To rebuild it from a soundscape checkout beside this one, run `./scripts/build-core.sh` (needs Node 24).
 

@@ -12,7 +12,16 @@ import {
   suggestKey,
   type KeyChoice,
 } from '@SOUNDSCAPE@/src/core/correction.ts';
-import { keyName, MODES, modeScale, type Mode } from '@SOUNDSCAPE@/src/core/mode.ts';
+import {
+  keyName,
+  MODES,
+  relativeMajor,
+  scaleMode,
+  SCALES,
+  scaleSteps,
+  type Mode,
+  type Scale,
+} from '@SOUNDSCAPE@/src/core/mode.ts';
 import { explain, keyLabel, rivalKeyNote } from '@SOUNDSCAPE@/src/core/explain.ts';
 import { keyAt, romanNumeral, tonalityOf } from '@SOUNDSCAPE@/src/core/harmony.ts';
 import type { GroundTruth, TimedChord } from '@SOUNDSCAPE@/src/testset/score.ts';
@@ -193,13 +202,41 @@ export function keyNames(): string {
   );
 }
 
+/** Whether a scale from `tonic` is written with flats: as the major key with its notes is. */
+function scaleFlats(tonic: number, scale: Scale): boolean {
+  return usesFlats({ tonic: relativeMajor({ tonic, mode: scaleMode(scale) }), tonality: 'major' });
+}
+
 /**
- * The scale of a key for the play mode's pads: each degree's distance from the tonic in
- * semitones, and its note name spelled as the key is written (Bb, not A#, in F major).
+ * Every scale the play mode's pads can be laid out in: each of the twelve tonics with each
+ * mode and pentatonic, named like a key ("Eb dorian", "A minor pentatonic"), with its degrees
+ * as `scale` gives them. Major first. One call, so the app need not ask 108 times.
  */
-export function scale(tonic: number, mode: Mode): string {
-  const flats = usesFlats({ tonic, tonality: tonalityOf(mode) });
-  const intervals = modeScale(mode);
+export function padKeys(): string {
+  return JSON.stringify(
+    SCALES.flatMap((mode) =>
+      Array.from({ length: 12 }, (_, tonic) => {
+        const flats = scaleFlats(tonic, mode);
+        const intervals = scaleSteps(mode);
+        return {
+          tonic,
+          mode,
+          name: `${noteName(tonic, flats)} ${mode}`,
+          intervals,
+          names: intervals.map((interval) => noteName(tonic + interval, flats)),
+        };
+      }),
+    ),
+  );
+}
+
+/**
+ * A scale for the play mode's pads: each degree's distance from the tonic in semitones, and
+ * its note name spelled as the scale is written (Bb, not A#, in F major and in C mixolydian).
+ */
+export function scale(tonic: number, mode: Scale): string {
+  const flats = scaleFlats(tonic, mode);
+  const intervals = scaleSteps(mode);
   return JSON.stringify({ intervals, names: intervals.map((interval) => noteName(tonic + interval, flats)) });
 }
 

@@ -1,7 +1,8 @@
 import AVFAudio
 import LoopCore
 
-/// The audio side of the play mode: an engine with one node that plays a `PlayRenderer`. It
+/// The audio side of the play mode: an engine with a node that plays a `PlayRenderer`, and a
+/// reverb unit after it. It
 /// takes no input, so the session is playback only and the microphone is never asked for.
 @MainActor
 final class PlayAudio {
@@ -10,13 +11,24 @@ final class PlayAudio {
     private let mutesPlayback: Bool
     /// Replaced after a media services reset: the old one no longer works.
     private var engine = AVAudioEngine()
+    /// The pattern's reverb, and the unit of the current engine that makes it.
+    private var reverbAmount: Float
+    private var reverb: AVAudioUnitReverb?
     private var started = false
     /// Seconds between the engine rendering a sample and it leaving the speaker.
     private(set) var outputLatency = 0.0
 
-    init(renderer: PlayRenderer, mutesPlayback: Bool = false) {
+    init(renderer: PlayRenderer, mutesPlayback: Bool = false, reverb: Float = 0) {
         self.renderer = renderer
         self.mutesPlayback = mutesPlayback
+        reverbAmount = reverb
+    }
+
+    /// How much reverb, 0 to 1. Kept through a rebuild; with none the unit is stepped round.
+    func setReverb(_ amount: Float) {
+        guard amount != reverbAmount else { return }
+        reverbAmount = amount
+        if let reverb { PlayReverb.set(reverb, amount: amount) }
     }
 
     /// The engine is rendering.
@@ -65,8 +77,12 @@ final class PlayAudio {
     private func build() throws {
         try configureSession()
         let node = renderer.sourceNode()
+        let reverb = PlayReverb.unit(amount: reverbAmount)
+        self.reverb = reverb
         engine.attach(node)
-        engine.connect(node, to: engine.mainMixerNode, format: PlayRenderer.format)
+        engine.attach(reverb)
+        engine.connect(node, to: reverb, format: PlayRenderer.format)
+        engine.connect(reverb, to: engine.mainMixerNode, format: PlayRenderer.format)
         engine.mainMixerNode.outputVolume = mutesPlayback ? 0 : 1
         try engine.start()
     }

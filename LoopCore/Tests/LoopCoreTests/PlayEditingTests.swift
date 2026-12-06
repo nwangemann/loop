@@ -53,6 +53,16 @@ import Testing
 }
 
 @Suite struct PlayEditingTests {
+    @Test func aLayerIsATextureByItsSound() {
+        var pattern = PlayPattern().addingTrack()
+        #expect(!pattern.isTexture(0) && !pattern.isTexture(1) && !pattern.isTexture(5))
+        pattern = pattern.settingTrack(1) { $0.patch = 10 }
+        #expect(pattern.isTexture(1))
+        // The drums' kit 2 is not the synth's sound 2, nor would a kit 10 be a texture.
+        pattern.tracks[0].patch = 10
+        #expect(!pattern.isTexture(0))
+    }
+
     private let empty = PlayPattern(tempo: 120)
 
     @Test func addingFollowsTheEnginesRule() {
@@ -424,6 +434,45 @@ import Testing
         // Flat keys are spelled with flats.
         let flat = try await analyzer.scale(tonic: 5, mode: "major")
         #expect(flat.names[3] == "Bb")
+    }
+
+    /// Twelve tonics in each of seven modes and two pentatonics, and each is the scale that
+    /// asking for it alone gives.
+    @Test func everyPadKeyIsListedWithItsScale() async throws {
+        let analyzer = try LoopAnalyzer()
+        let keys = try await analyzer.padKeys()
+        #expect(keys.count == 108)
+        #expect(Set(keys.map(\.id)).count == 108)
+        #expect(keys.prefix(13).map(\.name) == [
+            "C major", "Db major", "D major", "Eb major", "E major", "F major", "Gb major", "G major", "Ab major",
+            "A major", "Bb major", "B major", "C dorian",
+        ])
+        for key in keys where key.tonic % 5 == 0 {
+            #expect(try await analyzer.scale(tonic: key.tonic, mode: key.mode) == key.scale)
+        }
+    }
+
+    /// A mode is spelled as the major key with its notes: C mixolydian has F major's Bb, and
+    /// C lydian has G major's F#.
+    @Test func modesAreSpelledByTheirNotes() async throws {
+        let keys = try await LoopAnalyzer().padKeys()
+        let scale: (String) -> PadKey? = { name in keys.first { $0.name == name } }
+        #expect(scale("C mixolydian")?.names == ["C", "D", "E", "F", "G", "A", "Bb"])
+        #expect(scale("C lydian")?.names == ["C", "D", "E", "F#", "G", "A", "B"])
+        #expect(scale("D dorian")?.intervals == [0, 2, 3, 5, 7, 9, 10])
+        #expect(scale("Eb dorian")?.names.first == "Eb")
+    }
+
+    /// Five notes to the octave: the sixth pad is the tonic again, and eight pads reach the
+    /// third above it.
+    @Test func aPentatonicTurnsOverAfterFivePads() async throws {
+        let keys = try await LoopAnalyzer().padKeys()
+        let minor = try #require(keys.first { $0.name == "A minor pentatonic" }).scale
+        #expect(minor.names == ["A", "C", "D", "E", "G"])
+        #expect((0..<8).map { minor.note(pad: $0, tonic: 9, octave: 3) } == [57, 60, 62, 64, 67, 69, 72, 74])
+        #expect((0..<8).map { minor.name(pad: $0, tonic: 9, octave: 3) } == ["A3", "C4", "D4", "E4", "G4", "A4", "C5", "D5"])
+        let major = try #require(keys.first { $0.name == "C major pentatonic" }).scale
+        #expect(major.intervals == [0, 2, 4, 7, 9])
     }
 
     @Test func notesStayInsideMIDI() {

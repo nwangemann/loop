@@ -12,6 +12,9 @@ public struct PlayClock: Sendable, Equatable {
     public var framesPerStep = 1.0
     public var isPlaying = false
     public var loopCount = 0
+    /// The scene the loop was playing then, which after a change of scene is not the one on
+    /// screen until the loop next starts.
+    public var scene = 0
 
     public init() {}
 
@@ -44,7 +47,18 @@ public final class PlayRenderer: Sendable {
         var count = 0
     }
 
+    /// Repeats the engine played, waiting for the main thread to collect them.
+    private struct Played {
+        var items = [PlayGenerated](
+            repeating: PlayGenerated(track: 0, step: 0, hit: Hit(note: 0)), count: PlayRenderer.playedCapacity)
+        var count = 0
+    }
+
+    /// Repeated notes kept until collected; with nobody collecting, later ones are dropped.
+    public static let playedCapacity = 256
+
     private let engine: Mutex<PlayEngine>
+    private let played = Mutex(Played())
     private let queue = Mutex(Queue())
     private let latest = Mutex(PlayClock())
 
@@ -71,9 +85,30 @@ public final class PlayRenderer: Sendable {
         engine.withLock { $0.load(pattern) }
     }
 
+    /// Play a loop of audio under the pattern, or none for an empty array. Like `load`, a
+    /// render that falls during it is silent.
+    public func loadBacking(_ samples: [Float]) {
+        // The old loop is let go here, on this thread, not when the audio thread next renders.
+        var old: [Float] = []
+        engine.withLock { engine in
+            old = engine.takeBacking()
+            engine.setBacking(samples)
+        }
+        old.removeAll()
+    }
+
     /// The engine's position at its latest render.
     public func clock() -> PlayClock {
         latest.withLock { $0 }
+    }
+
+    /// The notes the engine's repeats have played since the last call, oldest first.
+    public func takeGenerated() -> [PlayGenerated] {
+        played.withLock { played in
+            guard played.count > 0 else { return [] }
+            defer { played.count = 0 }
+            return Array(played.items[0..<played.count])
+        }
     }
 
     // MARK: Audio thread
@@ -94,8 +129,22 @@ public final class PlayRenderer: Sendable {
             clock.framesPerStep = engine.timing.framesPerStep
             clock.isPlaying = engine.isPlaying
             clock.loopCount = engine.loopCount
+            clock.scene = engine.playScene
             engine.render(left: left, right: right)
             latest.withLockIfAvailable { $0 = clock }
+            // Hand over the repeats just played. If the main thread is collecting at this very
+            // moment they wait in the engine for the next render.
+            if engine.generatedCount > 0 {
+                played.withLockIfAvailable { played in
+                    var index = 0
+                    while index < engine.generatedCount, played.count < Self.playedCapacity {
+                        played.items[played.count] = engine.generated(index)
+                        played.count += 1
+                        index += 1
+                    }
+                    engine.forgetGenerated()
+                }
+            }
             return true
         }
         if rendered == nil {

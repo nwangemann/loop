@@ -7,6 +7,8 @@ struct LayerStrip: View {
     let model: PlayModel
     /// The layer whose settings are open.
     @State private var settings: Int?
+    /// The step editor is open, on the layer that has the pads.
+    @State private var editingSteps = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -24,6 +26,7 @@ struct LayerStrip: View {
         }
         .controlSize(.small)
         .lineLimit(1)
+        .sheet(isPresented: $editingSteps) { StepEditor(model: model) }
     }
 
     private func chip(_ index: Int) -> some View {
@@ -47,8 +50,18 @@ struct LayerStrip: View {
             }
         )
         .popover(isPresented: Binding(get: { settings == index }, set: { if !$0 { settings = nil } })) {
-            LayerSettings(model: model, layer: index)
-                .presentationCompactAdaptation(.popover)
+            LayerSettings(
+                model: model, layer: index,
+                editSteps: {
+                    settings = nil
+                    editingSteps = true
+                },
+                showMotion: {
+                    settings = nil
+                    model.showMotion(true)
+                }
+            )
+            .presentationCompactAdaptation(.popover)
         }
         .accessibilityIdentifier("layer-\(index)")
         .accessibilityLabel(model.pattern.trackName(index))
@@ -66,10 +79,15 @@ struct LayerStrip: View {
     }
 }
 
-/// One layer's mute, volume and, for a synth, its sound.
+/// One layer's mute, volume, how much of it goes to the echo and, for a synth, its sound, and the ways into its step editor
+/// and its motion surface.
 private struct LayerSettings: View {
     let model: PlayModel
     let layer: Int
+    /// Open the step editor in place of these settings.
+    let editSteps: () -> Void
+    /// Put the motion surface in the pads' place.
+    let showMotion: () -> Void
 
     var body: some View {
         // The layer cannot go away while this is open, but a view may outlive its data.
@@ -87,15 +105,56 @@ private struct LayerSettings: View {
                 )
                 .accessibilityLabel("Volume")
                 .accessibilityIdentifier("layer-volume")
-                if track.lens == .synth {
-                    Picker("Sound", selection: Binding(get: { track.patch }, set: { model.setPatch($0, layer: layer) })) {
-                        ForEach(SynthPatch.all.indices, id: \.self) { patch in
-                            Text(SynthPatch.all[patch].name).tag(patch)
+                Text("Echo")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Slider(
+                    value: Binding(get: { Double(track.echo ?? 0) }, set: { model.setEcho($0, layer: layer) }),
+                    in: 0...1
+                )
+                .accessibilityLabel("Echo")
+                .accessibilityIdentifier("layer-echo")
+                // A menu, not a row of segments: there are more sounds than a row holds.
+                LabeledContent(track.lens == .synth ? "Sound" : "Kit") {
+                    Picker(
+                        track.lens == .synth ? "Sound" : "Kit",
+                        selection: Binding(get: { track.patch }, set: { model.setPatch($0, layer: layer) })
+                    ) {
+                        let names = track.lens == .synth ? SynthPatch.all.map(\.name) : DrumKit.all.map(\.name)
+                        ForEach(names.indices, id: \.self) { index in
+                            Text(names[index]).tag(index)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("layer-patch")
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier(track.lens == .synth ? "layer-patch" : "layer-kit")
                 }
+                if track.lens == .synth {
+                    let semitones = track.transpose ?? 0
+                    Stepper(
+                        value: Binding(get: { semitones }, set: { model.setTranspose($0, layer: layer) }),
+                        in: PlayPattern.transposeRange
+                    ) {
+                        LabeledContent("Transpose") {
+                            Text(semitones == 0 ? "0" : semitones > 0 ? "+\(semitones)" : "\(semitones)")
+                                .monospacedDigit()
+                        }
+                    }
+                    .accessibilityValue(
+                        semitones == 0
+                            ? "None" : "\(abs(semitones)) \(abs(semitones) == 1 ? "semitone" : "semitones") \(semitones > 0 ? "up" : "down")")
+                    .accessibilityIdentifier("layer-transpose")
+                }
+                HStack {
+                    Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
+                        .accessibilityIdentifier("layer-steps")
+                    // A texture already has the surface in its pads' place.
+                    if track.lens == .synth, !model.pattern.isTexture(layer) {
+                        Button("Motion", systemImage: "hand.draw", action: showMotion)
+                            .accessibilityIdentifier("layer-motion")
+                            .accessibilityHint("Swaps the pads for a surface that sweeps the layer's filter")
+                    }
+                }
+                .buttonStyle(.bordered)
             }
             .padding(16)
             .frame(width: 300)

@@ -1,3 +1,18 @@
+/// A scale the pads can be laid out in, as soundscape lists them: a tonic and a scale's name
+/// (a mode or a pentatonic; a pattern keeps it as its `mode`), what the two are called together,
+/// and the scale itself.
+public struct PadKey: Sendable, Codable, Equatable, Identifiable {
+    public let tonic: Int
+    public let mode: String
+    /// "Eb dorian".
+    public let name: String
+    public let intervals: [Int]
+    public let names: [String]
+
+    public var id: String { "\(tonic) \(mode)" }
+    public var scale: PlayScale { PlayScale(intervals: intervals, names: names) }
+}
+
 /// The scale the synth pads play, as soundscape gives it: each degree's distance from the tonic
 /// in semitones, and its note name as the key spells it. Swift only counts up it; which notes a
 /// key holds, and how they are written, is soundscape's to say.

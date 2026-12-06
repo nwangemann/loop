@@ -2,10 +2,14 @@ import Foundation
 
 /// One synth sound as numbers: an oscillator (optionally doubled a few cents apart, optionally
 /// with a second an octave away) through a low-pass filter that opens with each note, shaped by
-/// an attack, decay, sustain and release.
+/// an attack, decay, sustain and release. With `fmRatio` set the oscillator is instead a sine
+/// whose phase a second sine moves (two-operator FM): bells and electric pianos, which the
+/// filter cannot make from a saw.
 public struct SynthPatch: Sendable, Equatable {
     public enum Wave: Sendable, Equatable {
         case saw, square, triangle, sine
+        /// White noise, the same at every note: the filter gives it what pitch it has.
+        case noise
     }
 
     public var name: String
@@ -17,6 +21,17 @@ public struct SynthPatch: Sendable, Equatable {
     public var extraWave = Wave.sine
     public var extraOctave = -1
     public var extraLevel = 0.0
+    /// The modulating sine's frequency as a multiple of the note's; above 0 the main oscillator
+    /// is FM and `wave` and `detuneCents` are not used. Whole numbers are harmonic (a reed, a
+    /// tine); others are not (a bell).
+    public var fmRatio = 0.0
+    /// How far the modulator moves the carrier's phase at the note's start, in radians: the
+    /// brightness. A softer note gets less, and a high note is held to what fits under half the
+    /// sample rate.
+    public var fmIndex = 0.0
+    /// Seconds for the index to fall from `fmIndex` towards `fmSustain` of it (0 to 1).
+    public var fmDecay = 0.2
+    public var fmSustain = 0.0
     /// The filter's resting cutoff in Hz, and its resonance.
     public var cutoff = 2000.0
     public var q = 0.7
@@ -29,7 +44,11 @@ public struct SynthPatch: Sendable, Equatable {
     public var sustain = 0.7
     public var release = 0.2
     public var level = 0.35
+    /// A texture: a sound to hold and sweep, played from the surface that moves its filter and
+    /// not from the pads.
+    public var isTexture = false
 
+    /// New patches go at the end: a saved pattern keeps its patch by its place here.
     public static let all = [
         SynthPatch(
             name: "Pluck", wave: .saw, cutoff: 900, q: 1.2, filterOctaves: 3, filterDecay: 0.18, attack: 0.002,
@@ -46,6 +65,27 @@ public struct SynthPatch: Sendable, Equatable {
         SynthPatch(
             name: "Keys", wave: .triangle, extraWave: .sine, extraOctave: 1, extraLevel: 0.3, cutoff: 3000, q: 0.7,
             filterOctaves: 1, filterDecay: 0.4, attack: 0.002, decay: 0.6, sustain: 0.2, release: 0.3, level: 0.45),
+        SynthPatch(
+            name: "Sub", wave: .sine, extraWave: .triangle, extraOctave: 1, extraLevel: 0.15, cutoff: 900, q: 0.7,
+            attack: 0.004, decay: 0.3, sustain: 0.85, release: 0.12, level: 0.5),
+        SynthPatch(
+            name: "Organ", wave: .square, extraWave: .sine, extraOctave: 1, extraLevel: 0.5, cutoff: 2200, q: 0.7,
+            attack: 0.004, decay: 0.1, sustain: 1, release: 0.06, level: 0.3),
+        SynthPatch(
+            name: "Strings", wave: .saw, detuneCents: 18, cutoff: 2800, q: 0.6, filterOctaves: 0.3,
+            filterDecay: 0.8, attack: 0.15, decay: 0.4, sustain: 0.85, release: 0.5, level: 0.3),
+        SynthPatch(
+            name: "E-piano", fmRatio: 1, fmIndex: 1.6, fmDecay: 0.15, fmSustain: 0.2, cutoff: 9000, q: 0.7,
+            attack: 0.002, decay: 0.9, sustain: 0.15, release: 0.25, level: 0.4),
+        SynthPatch(
+            name: "Bell", fmRatio: 3.5, fmIndex: 2, fmDecay: 0.25, fmSustain: 0.1, cutoff: 12_000, q: 0.7,
+            attack: 0.001, decay: 1.4, sustain: 0, release: 0.9, level: 0.35),
+        SynthPatch(
+            name: "Wind", wave: .noise, cutoff: 700, q: 2.5, attack: 0.5, decay: 0.5, sustain: 1, release: 1.2,
+            level: 0.25, isTexture: true),
+        SynthPatch(
+            name: "Drone", wave: .saw, detuneCents: 10, extraWave: .saw, extraOctave: -1, extraLevel: 0.35,
+            cutoff: 500, q: 1.5, attack: 0.8, decay: 1, sustain: 0.9, release: 1.5, level: 0.28, isTexture: true),
     ]
 }
 
@@ -58,6 +98,7 @@ public struct SynthVoice: Sendable {
     /// Frames between filter retunes: the cutoff moves slowly, and `tan` is not free.
     private static let retuneEvery = 32
     private static let chokeSeconds = 0.002
+    private static let noiseSeed: UInt32 = 22_222
 
     private enum Stage: Sendable {
         case attack, decay, release
@@ -80,6 +121,10 @@ public struct SynthVoice: Sendable {
     private let releaseRate: Double
     private let filterRate: Double
     private let chokeCoefficient: Double
+    private let fmRatio: Double
+    private let fmIndex: Double
+    private let fmSustain: Double
+    private let fmRate: Double
 
     public private(set) var isSounding = false
     /// The MIDI note sounding, or last sounded.
@@ -97,6 +142,12 @@ public struct SynthVoice: Sendable {
     private var phase = 0.0
     private var detunedPhase = 0.0
     private var extraPhase = 0.0
+    private var modulatorPhase = 0.0
+    private var noise: UInt32 = 0
+    /// The note's own index: the patch's, less for a soft note, and held under the sample rate.
+    private var index = 0.0
+    /// 1 at the note's start, falling to 0: how far the index is above its sustain.
+    private var indexEnvelope = 0.0
     private var stage = Stage.attack
     private var amplitude = 0.0
     /// 1 at the note's start, falling to 0: how far the filter is open above rest.
@@ -104,12 +155,23 @@ public struct SynthVoice: Sendable {
     private var filter: PlayFilter
     private var fade = 1.0
     private var choked = false
+    /// Where the layer's motion has the filter, following the line it is given a little behind
+    /// so that a jump (a finger landing on the surface) is a short glide and not a click.
+    private var motionCutoff = 0.0
+    private var motionResonance = 0.0
+    /// The note has just begun: its first tuning takes the motion as it is, with no glide.
+    private var motionIsNew = true
+    /// The share of the way to the line the filter moves at each tuning.
+    private static let motionGlide = 0.25
 
     public init(patch: SynthPatch, sampleRate: Double = PlayTiming.sampleRate) {
         self.sampleRate = sampleRate
         wave = patch.wave
         extraWave = patch.extraWave
-        detuneRatio = patch.detuneCents > 0 ? pow(2, patch.detuneCents / 2400) : 0
+        fmRatio = max(0, patch.fmRatio)
+        fmIndex = max(0, patch.fmIndex)
+        fmSustain = min(max(patch.fmSustain, 0), 1)
+        detuneRatio = patch.detuneCents > 0 && patch.fmRatio <= 0 ? pow(2, patch.detuneCents / 2400) : 0
         extraLevel = max(0, patch.extraLevel)
         extraRatio = pow(2, Double(patch.extraOctave))
         mixScale = 1 / (1 + extraLevel)
@@ -123,6 +185,7 @@ public struct SynthVoice: Sendable {
         decayRate = rate(patch.decay)
         releaseRate = rate(patch.release)
         filterRate = rate(patch.filterDecay)
+        fmRate = rate(patch.fmDecay)
         chokeCoefficient = exp(-1 / (Self.chokeSeconds * sampleRate))
         filter = PlayFilter(mode: .lowPass, cutoff: patch.cutoff, q: patch.q, sampleRate: sampleRate)
     }
@@ -141,12 +204,22 @@ public struct SynthVoice: Sendable {
         phase = 0
         detunedPhase = 0
         extraPhase = 0
+        modulatorPhase = 0
+        noise = Self.noiseSeed
+        if fmRatio > 0 {
+            // The sidebands that matter reach `index + 1` modulator frequencies above the note.
+            // Keep them under 0.45 of the sample rate, so a high note is plainer, not aliased.
+            let room = (0.45 / step - 1) / fmRatio - 1
+            index = min(fmIndex * (0.5 + 0.5 * gain), max(room, 0))
+        }
+        indexEnvelope = 1
         stage = .attack
         amplitude = 0
         filterEnvelope = 1
         filter.reset()
         fade = 1
         choked = false
+        motionIsNew = true
     }
 
     /// Let the note go: it dies away over the patch's release.
@@ -160,24 +233,59 @@ public struct SynthVoice: Sendable {
         if isSounding { choked = true }
     }
 
-    /// Add the next `buffer.count` frames of the note to `buffer`.
-    public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
+    /// Add the next `buffer.count` frames of the note to `buffer`, the filter moved as `motion`
+    /// says over those frames.
+    public mutating func render(into buffer: UnsafeMutableBufferPointer<Float>, motion: MotionRamp = .rest) {
         guard isSounding, let output = buffer.baseAddress else { return }
         let count = buffer.count
+        let rampCutoff = motion.cutoff, rampResonance = motion.resonance
+        let rampCutoffStep = motion.cutoffStep, rampResonanceStep = motion.resonanceStep
+        let rampOffset = motion.offset
         let detuned = detuneRatio > 0
         let hasExtra = extraLevel > 0
         // Detuned, the pair sits either side of the note; alone, the oscillator is on it.
         let step = detuned ? step / detuneRatio : step
         let detunedStep = self.step * detuneRatio
         let extraStep = self.step * extraRatio
+        let isFM = fmRatio > 0
+        let isNoise = wave == .noise
+        let modulatorStep = self.step * fmRatio
+        let index = index, fmSustain = fmSustain, fmRate = fmRate
         let scale = level * gain * mixScale
         var frame = 0
         while frame < count {
             if age % Self.retuneEvery == 0 {
-                filter.tune(cutoff: cutoff * pow(2, filterOctaves * filterEnvelope), q: q, sampleRate: sampleRate)
+                let along = Double(rampOffset + frame)
+                let wantedCutoff = min(max(rampCutoff + rampCutoffStep * along, -1), 1)
+                let wantedResonance = min(max(rampResonance + rampResonanceStep * along, 0), 1)
+                if motionIsNew {
+                    motionIsNew = false
+                    motionCutoff = wantedCutoff
+                    motionResonance = wantedResonance
+                } else {
+                    motionCutoff += (wantedCutoff - motionCutoff) * Self.motionGlide
+                    motionResonance += (wantedResonance - motionResonance) * Self.motionGlide
+                }
+                // At rest both terms are nothing and the patch sounds exactly as it did.
+                let octaves = filterOctaves * filterEnvelope + Motion.cutoffOctaves * motionCutoff
+                let sharper =
+                    motionResonance == 0 ? q : min(q * pow(2, Motion.resonanceOctaves * motionResonance), Motion.maxQ)
+                filter.tune(cutoff: cutoff * pow(2, octaves), q: sharper, sampleRate: sampleRate)
             }
 
-            var sample = Self.oscillator(wave, phase, step)
+            var sample: Double
+            if isFM {
+                let depth = index * (fmSustain + (1 - fmSustain) * indexEnvelope)
+                sample = sin(2 * .pi * phase + depth * sin(2 * .pi * modulatorPhase))
+                modulatorPhase += modulatorStep
+                if modulatorPhase >= 1 { modulatorPhase -= 1 }
+                indexEnvelope -= indexEnvelope * fmRate
+            } else if isNoise {
+                noise = noise &* 1_664_525 &+ 1_013_904_223
+                sample = Double(Int32(bitPattern: noise)) / 2_147_483_648
+            } else {
+                sample = Self.oscillator(wave, phase, step)
+            }
             phase += step
             if phase >= 1 { phase -= 1 }
             if detuned {
@@ -232,6 +340,9 @@ public struct SynthVoice: Sendable {
     /// square have their jumps smoothed (polyBLEP) so high notes do not alias.
     private static func oscillator(_ wave: SynthPatch.Wave, _ phase: Double, _ step: Double) -> Double {
         switch wave {
+        case .noise:
+            // Made in `render`, which keeps its state; a second oscillator of noise is silent.
+            return 0
         case .sine:
             return sin(2 * .pi * phase)
         case .triangle:

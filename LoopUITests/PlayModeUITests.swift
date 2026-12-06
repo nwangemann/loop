@@ -31,6 +31,77 @@ final class PlayModeUITests: XCTestCase {
         expectThePlayheadToMove()
     }
 
+    /// A loop saved in Listen goes under a pattern: the pattern takes its length, tempo and
+    /// key and holds them, the loop has a mute of its own, and taking it away frees the pattern.
+    func testASavedLoopPlaysUnderAPattern() throws {
+        launch(in: "listen")
+        recordLoop()
+        app.buttons["key"].tap()
+        app.buttons["key-use-rival"].tap()
+        expect(element("key"), toRead: "A minor")
+        let save = app.buttons["save-loop"]
+        save.tap()
+        expect(save, toRead: "Saved")
+
+        choose("Play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        expect(element("tempo"), toRead: "100 BPM")
+        expect(element("bars"), toRead: "1 bar")
+        pick("Backing loop", from: "pattern-menu")
+        let row = element("backing-row-0")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("A minor"), row.label)
+        row.tap()
+
+        expect(element("tempo"), toRead: "120 BPM")
+        expect(element("bars"), toRead: "4 bars")
+        XCTAssertFalse(app.buttons["tempo"].isEnabled)
+        XCTAssertFalse(element("bars").isEnabled)
+        XCTAssertFalse(element("meter").isEnabled)
+        addLayer()
+        expect(element("play-key"), toRead: "A minor")
+
+        // The pattern plays over it as it does alone.
+        pad(0).tap()
+        expectTheLoopToMove()
+
+        pick("Backing loop: on", from: "pattern-menu")
+        XCTAssertTrue(element("backing-title").waitForExistence(timeout: 5))
+        XCTAssertEqual(element("backing-row-0").value as? String, "Under the pattern")
+        // Up two semitones: the pads go from A minor to B minor with the loop, and back.
+        let transpose = element("backing-transpose")
+        XCTAssertEqual(transpose.value as? String, "None")
+        app.buttons["backing-transpose-Increment"].tap()
+        app.buttons["backing-transpose-Increment"].tap()
+        XCTAssertEqual(transpose.value as? String, "2 semitones up")
+        app.buttons["backing-done"].tap()
+        expect(element("play-key"), toRead: "B minor")
+        expectTheLoopToMove()
+        // The two presses are one undo.
+        app.buttons["undo"].tap()
+        expect(element("play-key"), toRead: "A minor")
+        pick("Backing loop: on", from: "pattern-menu")
+        XCTAssertTrue(transpose.waitForExistence(timeout: 5))
+        XCTAssertEqual(transpose.value as? String, "None")
+
+        let mute = app.switches["backing-mute"]
+        XCTAssertEqual(mute.value as? String, "0")
+        mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(mute.value as? String, "1")
+        app.buttons["backing-remove"].tap()
+        XCTAssertTrue(element("backing-title").waitForNonExistence(timeout: 5))
+        app.buttons["backing-done"].tap()
+
+        // The length and tempo stay where the loop put them, and can change again.
+        expect(element("tempo"), toRead: "120 BPM")
+        XCTAssertTrue(app.buttons["tempo"].isEnabled)
+        pick("2 bars", from: "bars")
+        expect(element("bars"), toRead: "2 bars")
+        app.buttons["undo"].tap()
+        app.buttons["undo"].tap()
+        XCTAssertFalse(app.buttons["tempo"].isEnabled)
+    }
+
     /// Starting in Play, Listen has never run; it starts when first shown and records.
     func testListenStartsAfterTheAppOpenedInPlay() throws {
         launch(in: "play")
@@ -221,7 +292,7 @@ final class PlayModeUITests: XCTestCase {
         pick("6/8", from: "meter")
         XCTAssertTrue(app.buttons["Clear and change"].waitForExistence(timeout: 5))
         // The question is a popover with no Cancel button: a tap outside it says no.
-        element("play-prompt").tap()
+        closePopover()
         XCTAssertTrue(app.buttons["Clear and change"].waitForNonExistence(timeout: 5))
         expect(element("meter"), toRead: "3/4")
         XCTAssertEqual(pad(1).value as? String, "1 hit")
@@ -306,6 +377,74 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertFalse(element("octave-down").isEnabled)
     }
 
+    /// The key menu has the scale first, then the twelve tonics in it. A pentatonic has five
+    /// notes, so the sixth pad is the tonic again.
+    func testThePadsFollowTheScale() throws {
+        launch(in: "play")
+        addLayer()
+        expect(element("play-key"), toRead: "C major")
+
+        chooseScale("Minor pentatonic")
+        expect(element("play-key"), toRead: "C minor pentatonic")
+        XCTAssertEqual((0..<8).map { pad($0).label }, ["C2", "Eb2", "F2", "G2", "Bb2", "C3", "Eb3", "F3"])
+
+        // The tonics on offer are now that scale's.
+        pick("A minor pentatonic", from: "play-key")
+        expect(element("play-key"), toRead: "A minor pentatonic")
+        XCTAssertEqual(pad(1).label, "C3")
+
+        // A mode is spelled by its notes: A mixolydian has D major's C#.
+        chooseScale("Mixolydian")
+        expect(element("play-key"), toRead: "A mixolydian")
+        XCTAssertEqual(pad(2).label, "C#3")
+        XCTAssertEqual(pad(6).label, "G3")
+    }
+
+    /// A layer's transposition moves what it sounds and the names on its pads, not the notes
+    /// written in the loop; the drums have none.
+    func testALayerIsTransposed() throws {
+        launch(in: "play")
+        addLayer()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).label, "C2")
+
+        element("layer-1").tap()
+        let up = app.buttons["layer-transpose-Increment"]
+        XCTAssertTrue(up.waitForExistence(timeout: 5))
+        up.tap()
+        up.tap()
+        XCTAssertEqual(element("layer-transpose").value as? String, "2 semitones up")
+        closePopover()
+        XCTAssertTrue(up.waitForNonExistence(timeout: 5))
+
+        // The same degrees of D major, spelled as D major is, and the hit is still the pad's.
+        XCTAssertEqual((0..<3).map { pad($0).label }, ["D2", "E2", "F#2"])
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        expect(element("play-key"), toRead: "C major")
+        expectTheLoopToMove()
+
+        // Both presses are one undo.
+        app.buttons["undo"].tap()
+        XCTAssertEqual(pad(0).label, "C2")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+
+        element("layer-0").press(forDuration: 1)
+        XCTAssertTrue(app.buttons["layer-steps"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["layer-transpose-Increment"].exists)
+    }
+
+    /// The key menu, its Scale row, then a scale.
+    private func chooseScale(_ scale: String) {
+        element("play-key").tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Scale'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no Scale row in the key menu")
+        row.tap()
+        let item = app.buttons[scale]
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "no \(scale) among the scales")
+        item.tap()
+    }
+
     /// A tap on the layer that has the pads opens its settings: mute and the sound.
     func testALayerIsMutedAndGivenAnotherSound() throws {
         launch(in: "play")
@@ -319,8 +458,8 @@ final class PlayModeUITests: XCTestCase {
         // The switch itself, at the row's right end; the middle of the row is its label.
         mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(mute.value as? String, "1")
-        app.buttons["Pad"].firstMatch.tap()
-        element("play-prompt").tap()
+        pick("Pad", from: "layer-patch")
+        closePopover()
         XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
 
         XCTAssertEqual(element("layer-1").label, "Pad")
@@ -336,6 +475,14 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(mute.value as? String, "0")
         XCTAssertFalse(app.buttons["Keys"].exists)
         XCTAssertEqual(element("layer-0").value as? String, "selected, no hits")
+
+        // The drums have kits instead: the same pads, with other sounds, and the last differs.
+        XCTAssertEqual(pad(7).label, "Cowbell")
+        pick("Deep", from: "layer-kit")
+        closePopover()
+        XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(pad(7).label, "Clave")
+        XCTAssertEqual(element("layer-0").label, "Drums")
     }
 
     /// Four layers fill the loop: the add button goes.
@@ -359,9 +506,211 @@ final class PlayModeUITests: XCTestCase {
         add.tap()
     }
 
+    // MARK: Motion
+
+    /// A finger moved over the motion surface while the loop plays is kept on the steps that
+    /// passed under it; undo takes the whole sweep back, and Erase then a touch clears it.
+    func testASweepOnTheSurfaceIsRecorded() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        // Drums have no filter to sweep.
+        element("layer-0").tap()
+        XCTAssertTrue(app.buttons["layer-steps"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["layer-motion"].exists)
+        closePopover()
+        XCTAssertTrue(app.buttons["layer-steps"].waitForNonExistence(timeout: 5))
+        addLayer()
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        let surface = element("motion-surface")
+        openTheMotionSurface()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertFalse(pad(0).exists)
+        expect(element("play-prompt"), toRead: "Playing. Move a finger on the surface to sweep the sound")
+
+        sweep(surface)
+        XCTAssertTrue((surface.value as? String ?? "").hasPrefix("Motion on"), "found \(surface.value ?? "nothing")")
+        // The note played before is still the layer's only one.
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        expectTheLoopToMove()
+
+        // One undo is one sweep.
+        app.buttons["undo"].tap()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+
+        sweep(surface)
+        XCTAssertTrue((surface.value as? String ?? "").hasPrefix("Motion on"))
+        element("erase").tap()
+        expect(element("play-prompt"), toRead: "Touch the surface to erase its motion, or Erase again to empty the layer")
+        surface.tap()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertEqual(element("erase").value as? String, "Off")
+
+        // With Record off the surface is only played.
+        app.buttons["record"].tap()
+        sweep(surface)
+        XCTAssertEqual(surface.value as? String, "No motion")
+
+        // The pads come back as they were, by the surface's own button or by choosing a layer.
+        app.buttons["motion-pads"].tap()
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        XCTAssertFalse(surface.exists)
+        openTheMotionSurface()
+        element("layer-0").tap()
+        XCTAssertEqual(pad(0).label, "Kick")
+        XCTAssertFalse(surface.exists)
+    }
+
+    /// A layer whose sound is a texture has the surface where its pads were: a finger on it
+    /// holds the layer's note and sweeps it, and both are kept.
+    func testATextureIsHeldAndSweptOnTheSurface() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        addLayer()
+        element("layer-1").tap()
+        XCTAssertTrue(app.buttons["layer-motion"].waitForExistence(timeout: 5))
+        pick("Wind", from: "layer-patch")
+        // The surface is the texture's own, so its settings no longer offer it.
+        XCTAssertTrue(app.buttons["layer-motion"].waitForNonExistence(timeout: 5))
+        closePopover()
+        XCTAssertTrue(app.buttons["layer-steps"].waitForNonExistence(timeout: 5))
+
+        let surface = element("motion-surface")
+        XCTAssertTrue(surface.waitForExistence(timeout: 5))
+        XCTAssertEqual(surface.label, "Texture")
+        XCTAssertEqual(element("layer-1").label, "Wind")
+        XCTAssertFalse(pad(0).exists)
+        XCTAssertFalse(app.buttons["motion-pads"].exists)
+        expect(element("play-prompt"), toRead: "Hold a finger on the surface to start a loop")
+
+        // The touch starts the loop with the note on its first step, and its sweep is kept.
+        sweep(surface)
+        expect(element("play-prompt"), toRead: "Playing. Hold a finger on the surface to sound it, and move it to sweep")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        XCTAssertTrue((surface.value as? String ?? "").hasPrefix("Motion on"), "found \(surface.value ?? "nothing")")
+        expectTheLoopToMove()
+
+        // The sweep and the note are two edits.
+        app.buttons["undo"].tap()
+        XCTAssertEqual(surface.value as? String, "No motion")
+        XCTAssertEqual(element("layer-1").value as? String, "selected, 1 hit")
+        app.buttons["undo"].tap()
+        XCTAssertEqual(element("layer-1").value as? String, "selected, no hits")
+
+        // Another sound, and the pads are back.
+        element("layer-1").tap()
+        pick("Keys", from: "layer-patch")
+        closePopover()
+        XCTAssertTrue(pad(0).waitForExistence(timeout: 5))
+        XCTAssertFalse(surface.exists)
+    }
+
+    /// The selected layer's settings, then Motion.
+    private func openTheMotionSurface() {
+        element("layer-1").tap()
+        XCTAssertTrue(app.buttons["layer-motion"].waitForExistence(timeout: 5))
+        app.buttons["layer-motion"].tap()
+        XCTAssertTrue(element("motion-surface").waitForExistence(timeout: 5))
+    }
+
+    /// A slow drag across the surface, bottom left to top right, and a moment held there.
+    private func sweep(_ surface: XCUIElement) {
+        surface.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)).press(
+            forDuration: 0.2, thenDragTo: surface.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.35)),
+            withVelocity: .slow, thenHoldForDuration: 0.6)
+    }
+
+    // MARK: Effects
+
+    /// The echo's time and tail and the reverb are the pattern's; each layer has its own
+    /// amount of echo. With a reverb on, the pattern still goes to Listen, room and all.
+    func testEchoAndReverbAreSetAndBounced() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        addLayer()
+        element("layer-1").tap()
+        let echo = app.sliders["layer-echo"]
+        XCTAssertTrue(echo.waitForExistence(timeout: 5))
+        XCTAssertEqual(echo.value as? String, "0%")
+        echo.adjust(toNormalizedSliderPosition: 0.6)
+        XCTAssertNotEqual(echo.value as? String, "0%")
+        closePopover()
+        XCTAssertTrue(echo.waitForNonExistence(timeout: 5))
+
+        pick("Effects", from: "pattern-menu")
+        let reverb = app.sliders["reverb"]
+        XCTAssertTrue(reverb.waitForExistence(timeout: 5))
+        XCTAssertEqual(reverb.value as? String, "0%")
+        XCTAssertTrue(app.segmentedControls["echo-time"].buttons["3 steps"].isSelected)
+        app.segmentedControls["echo-time"].buttons["4 steps"].tap()
+        XCTAssertTrue(app.segmentedControls["echo-time"].buttons["4 steps"].isSelected)
+        reverb.adjust(toNormalizedSliderPosition: 0.7)
+        let room = reverb.value as? String
+        XCTAssertNotEqual(room, "0%")
+        app.sliders["echo-tail"].adjust(toNormalizedSliderPosition: 0.2)
+        closePopover()
+        XCTAssertTrue(reverb.waitForNonExistence(timeout: 5))
+
+        // The loop plays through them, and they are still set when the panel opens again.
+        pad(0).tap()
+        pad(4).tap()
+        expectTheLoopToMove()
+        pick("Effects", from: "pattern-menu")
+        XCTAssertTrue(reverb.waitForExistence(timeout: 5))
+        XCTAssertEqual(reverb.value as? String, room)
+        XCTAssertTrue(app.segmentedControls["echo-time"].buttons["4 steps"].isSelected)
+        closePopover()
+        XCTAssertTrue(reverb.waitForNonExistence(timeout: 5))
+
+        pick("Read it in Listen", from: "pattern-menu")
+        XCTAssertTrue(app.buttons["loop-button"].waitForExistence(timeout: 20))
+        expect(element("prompt"), toRead: "Looping. Tap to clear")
+        expect(element("tempo"), toRead: "100 BPM")
+    }
+
     // MARK: Undo, erase, record
 
     private static let erasing = "Tap a pad to erase it, or Erase again to empty the layer"
+
+    // MARK: Scenes
+
+    /// The loop's second scene starts as a copy of the first, is changed apart from it, and the
+    /// loop takes it up when it next comes round. Undo brings back the scene an edit was made in.
+    func testTheLoopHasTwoScenes() throws {
+        launch(in: "play")
+        let scene = app.buttons["scene"]
+        XCTAssertTrue(scene.waitForExistence(timeout: 10))
+        XCTAssertEqual(scene.value as? String, "A")
+
+        pad(0).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        app.buttons["play-transport"].tap()
+
+        // Stopped, the change is at once; B begins as A.
+        scene.tap()
+        XCTAssertEqual(scene.value as? String, "B")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        pad(1).tap()
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+
+        // Playing, the screen changes at once and the loop when it comes round.
+        scene.tap()
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "A"), object: scene)
+        XCTAssertEqual(XCTWaiter().wait(for: [settled], timeout: 10), .completed, "found \(scene.value ?? "nothing")")
+        expect(element("play-prompt"), toRead: Self.playing)
+
+        // The last edit was the hit in B: undoing it shows B without it.
+        app.buttons["undo"].tap()
+        XCTAssertTrue((scene.value as? String)?.hasPrefix("B") == true)
+        XCTAssertEqual(pad(1).value as? String, "No hits")
+        XCTAssertEqual(pad(0).value as? String, "1 hit")
+    }
 
     /// Undo takes back hits one at a time, then a setting, then a layer.
     func testUndoGoesBackAnEditAtATime() throws {
@@ -460,6 +809,215 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(pad(0).value as? String, "1 hit")
     }
 
+    // MARK: Repeat
+
+    /// The number at the front of a pad's value: "5 hits" is 5, "No hits" is 0.
+    private func hits(_ pad: XCUIElement) -> Int {
+        Int((pad.value as? String ?? "").prefix { $0.isNumber }) ?? 0
+    }
+
+    /// With Repeat on, a held pad starts the loop and plays again and again into it, and one
+    /// undo takes the whole hold back.
+    func testAHeldPadRepeatsIntoTheLoop() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let repeats = element("repeat")
+        XCTAssertEqual(repeats.value as? String, "Off")
+        repeats.tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/8")
+
+        // A bar at 100 is 2.4 s and holds eight eighths: two seconds of holding plays most.
+        pad(0).press(forDuration: 2)
+        expect(element("play-prompt"), toRead: Self.playing)
+        XCTAssertGreaterThanOrEqual(hits(pad(0)), 4, "held pad reads \(pad(0).value ?? "nothing")")
+        XCTAssertLessThanOrEqual(hits(pad(0)), 8)
+        expectTheLoopToMove()
+
+        app.buttons["undo"].tap()
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+
+        // Off again, a pad is one hit at the touch.
+        repeats.tap()
+        XCTAssertEqual(repeats.value as? String, "Off")
+        pad(1).tap()
+        XCTAssertEqual(pad(1).value as? String, "1 hit")
+    }
+
+    /// A long press on Repeat gives its rate, and on a synth layer the order and the octaves;
+    /// held notes are then played one at a time into the layer.
+    func testASynthLayerPlaysAnArpeggio() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        let repeats = element("repeat")
+        repeats.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["1/4"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Up and down"].exists, "a drum layer has no order")
+        app.buttons["1/16"].tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/16")
+
+        // Each layer has its own repeat: the new one's is off.
+        addLayer()
+        XCTAssertEqual(repeats.value as? String, "Off")
+        repeats.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Up and down"].waitForExistence(timeout: 5))
+        app.buttons["2 octaves"].tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/8")
+
+        pad(0).press(forDuration: 2)
+        expect(element("play-prompt"), toRead: Self.playing)
+        // Two octaves of one note: the pad's own note and the one an octave up, which is the
+        // last pad's. Both were written.
+        XCTAssertGreaterThanOrEqual(hits(pad(0)), 2, "held pad reads \(pad(0).value ?? "nothing")")
+        XCTAssertGreaterThanOrEqual(hits(pad(7)), 1, "top pad reads \(pad(7).value ?? "nothing")")
+
+        element("layer-0").tap()
+        XCTAssertEqual(repeats.value as? String, "On, 1/16")
+    }
+
+    /// With Record off a repeat sounds, the loop runs, and nothing is written.
+    func testARepeatWithRecordOffKeepsNothing() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        app.buttons["record"].tap()
+        element("repeat").tap()
+        pad(0).press(forDuration: 1.5)
+        XCTAssertEqual(app.buttons["play-transport"].label, "Stop")
+        XCTAssertEqual(pad(0).value as? String, "No hits")
+        XCTAssertFalse(app.buttons["undo"].isEnabled)
+    }
+
+    // MARK: Step editor
+
+    /// The step editor, from a layer's settings: a tap turns a step on and off, a drag up plays
+    /// it harder, the bars are paged, and what was made is on the pads afterwards.
+    func testTheStepEditorTurnsStepsOnAndOff() throws {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        pick("2 bars", from: "bars")
+        element("layer-0").tap()
+        let open = app.buttons["layer-steps"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+
+        let kick = element("step-0-4")
+        XCTAssertTrue(kick.waitForExistence(timeout: 5))
+        XCTAssertEqual(kick.label, "Kick, step 5")
+        XCTAssertEqual(kick.value as? String, "Off")
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100")
+
+        // A drag up four rows is far enough to reach the top of the range.
+        let hat = element("step-2-0")
+        hat.tap()
+        hat.press(forDuration: 0.2, thenDragTo: element("step-6-0"))
+        XCTAssertEqual(hat.value as? String, "On, velocity 127")
+
+        expect(element("bar-readout"), toRead: "Bar 1 of 2")
+        app.buttons["bar-next"].tap()
+        expect(element("bar-readout"), toRead: "Bar 2 of 2")
+        XCTAssertFalse(kick.exists)
+        element("step-0-16").tap()
+        app.buttons["bar-previous"].tap()
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "Off")
+
+        // Undo, in the sheet, brings the step back.
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100")
+
+        app.buttons["steps-done"].tap()
+        XCTAssertTrue(kick.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(pad(0).value as? String, "2 hits")
+        XCTAssertEqual(pad(2).value as? String, "1 hit")
+        // Nothing started the loop: the editor only writes.
+        XCTAssertEqual(app.buttons["play-transport"].label, "Play")
+        XCTAssertEqual(app.buttons["play-transport"].value as? String, "3 hits")
+    }
+
+    private func openTheStepEditor() {
+        launch(in: "play")
+        expect(element("play-prompt"), toRead: Self.idle)
+        element("layer-0").tap()
+        let open = app.buttons["layer-steps"]
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        open.tap()
+        XCTAssertTrue(element("step-0-0").waitForExistence(timeout: 5))
+    }
+
+    /// Close a popover in the step editor by tapping above it, on the sheet's title.
+    private func tapOutside() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+    }
+
+    func testAStepIsGivenAChanceAndRepeats() throws {
+        openTheStepEditor()
+        let kick = element("step-0-4")
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100")
+
+        // Holding a step opens its chance and repeats, and leaves it on.
+        kick.press(forDuration: 1)
+        let half = app.segmentedControls["step-chance"].buttons["50%"]
+        XCTAssertTrue(half.waitForExistence(timeout: 5))
+        half.tap()
+        app.segmentedControls["step-ratchet"].buttons["3×"].tap()
+        tapOutside()
+        XCTAssertTrue(half.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(kick.value as? String, "On, velocity 100, 50% chance, 3 times")
+
+        // Each was its own edit.
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(kick.value as? String, "On, velocity 100, 50% chance")
+
+        // Holding an empty step turns it on and opens the same panel.
+        let snare = element("step-1-8")
+        snare.press(forDuration: 1)
+        let always = app.segmentedControls["step-chance"].buttons["Always"]
+        XCTAssertTrue(always.waitForExistence(timeout: 5))
+        XCTAssertTrue(always.isSelected)
+        app.segmentedControls["step-ratchet"].buttons["2×"].tap()
+        tapOutside()
+        XCTAssertTrue(always.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(snare.value as? String, "On, velocity 100, 2 times")
+
+        // A tap still turns a step off, and the loop plays what is left.
+        kick.tap()
+        XCTAssertEqual(kick.value as? String, "Off")
+        app.buttons["steps-done"].tap()
+        XCTAssertTrue(kick.waitForNonExistence(timeout: 5))
+        app.buttons["play-transport"].tap()
+        expectTheLoopToMove()
+    }
+
+    func testFillAndEvolveWriteHits() throws {
+        openTheStepEditor()
+        func kicks() -> [String] { (0..<16).map { element("step-0-\($0)").value as? String ?? "" } }
+        func on() -> [Int] {
+            let values = kicks()
+            return values.indices.filter { values[$0] != "Off" }
+        }
+        XCTAssertFalse(app.buttons["evolve"].isEnabled)
+
+        app.buttons["fill"].tap()
+        let more = app.buttons["fill-hits-Increment"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        for _ in 0..<4 { more.tap() }
+        app.buttons["fill-shift-Increment"].tap()
+        tapOutside()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(on(), [1, 5, 9, 13])
+
+        let filled = kicks()
+        XCTAssertTrue(app.buttons["evolve"].isEnabled)
+        app.buttons["evolve"].tap()
+        XCTAssertNotEqual(kicks(), filled)
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(kicks(), filled)
+        // The whole fill is one undo.
+        app.buttons["steps-undo"].tap()
+        XCTAssertEqual(on(), [])
+    }
+
     // MARK: Saving
 
     /// A saved pattern comes back, with every layer's hits, after the pads were emptied.
@@ -540,7 +1098,7 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertTrue(element("tempo-up").waitForExistence(timeout: 5))
         element("tempo-up").tap()
         expect(element("tempo-readout"), toRead: "101 BPM")
-        element("play-prompt").tap()
+        closePopover()
 
         addLayer()
         addLayer()
@@ -571,6 +1129,12 @@ final class PlayModeUITests: XCTestCase {
         let item = app.buttons[choice]
         XCTAssertTrue(item.waitForExistence(timeout: 5), "no \(choice) in \(menu)")
         item.tap()
+    }
+
+    /// Close a popover by a tap on the empty strip between the status line and the tools, which
+    /// no popover reaches. (A synth layer's settings cover the status line itself.)
+    private func closePopover() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.66)).tap()
     }
 
     private func pad(_ index: Int) -> XCUIElement {
