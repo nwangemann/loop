@@ -35,6 +35,8 @@ public enum PlayCommand: Sendable, Equatable {
     /// Semitones a synth layer sounds above where its notes are written. Notes held by hand on
     /// the layer are let go, since their `noteOff` would no longer find them.
     case setTranspose(track: UInt8, semitones: Int8)
+    /// The backing loop's volume, 0 to 1, and whether it is muted.
+    case setBacking(volume: Float, muted: Bool)
     /// Put scene 0 (A) or 1 (B) on screen: the commands that follow edit it, and the loop
     /// plays it from its next start, or at once while stopped.
     case setScene(UInt8)
@@ -110,6 +112,20 @@ public struct PlayEngine: Sendable {
     /// Three stretches of `chunk` frames: a layer's sound, and what goes to the echo, left and
     /// right.
     private var scratch: [Float]
+    /// A recorded loop played under the pattern, one pass of it to one pass of the pattern;
+    /// empty for none. Replaced only by `setBacking`, on the main thread.
+    private var backing: [Float] = []
+    private var backingGain = PlayEngine.backingCentre * 0.8
+    private var backingMuted = false
+    /// The gain the backing is at now: it follows the gain wanted a few milliseconds behind,
+    /// so a stop, a start or a mute does not click.
+    private var backingLevel: Float = 0
+    /// Where in the backing the next frame is read, kept for the fade after a stop.
+    private var backingAt = 0.0
+    /// A layer in the centre is at this gain in each channel, and so is the backing.
+    private static let backingCentre: Float = 0.707_106_77
+    /// The share of the way to the wanted gain covered each frame: about 5 ms to settle.
+    private static let backingSlew: Float = 0.004
 
     /// The echo: what was sent to it one delay ago comes out, and goes back in a little
     /// quieter. Two lines in one array, left then right, each `echoCapacity` long and used as a
@@ -457,6 +473,9 @@ public struct PlayEngine: Sendable {
                 synths[index].release()
             }
             transposes[track] = Int(semitones)
+        case let .setBacking(volume, isMuted):
+            backingGain = Self.backingCentre * min(max(volume, 0), 1)
+            backingMuted = isMuted
         case let .setArp(track, arp):
             let track = Int(track)
             guard track < Self.maxTracks else { return }
@@ -493,6 +512,7 @@ public struct PlayEngine: Sendable {
             mix(
                 left: UnsafeMutableBufferPointer(rebasing: left[done..<done + count]),
                 right: UnsafeMutableBufferPointer(rebasing: right[done..<done + count]))
+            mixBacking(left: leftStart + done, right: rightStart + done, count: count)
             done += count
             if isPlaying {
                 frame += count
@@ -602,6 +622,70 @@ public struct PlayEngine: Sendable {
                 vDSP_vadd(mono, 1, right, 1, right, 1, length)
             }
         }
+    }
+
+    // MARK: Backing
+
+    /// Play `samples` under the pattern from now on, or nothing for an empty array: a loop of
+    /// audio at any sample rate, one pass of it stretched over exactly one pass of the pattern,
+    /// so the two stay together at whatever tempo the pattern is. It may allocate and free, so
+    /// it is for the main thread, like `load`.
+    public mutating func setBacking(_ samples: [Float]) {
+        backing = samples
+        backingLevel = 0
+        backingAt = 0
+    }
+
+    /// Hand the backing out and leave the engine with none, so the caller frees it.
+    mutating func takeBacking() -> [Float] {
+        var taken: [Float] = []
+        swap(&taken, &backing)
+        return taken
+    }
+
+    /// Frames of backing the engine holds. For tests and checks.
+    public var backingFrames: Int { backing.count }
+
+    /// Add the backing's next `count` frames to the output. While the loop plays, the place
+    /// read is worked out from the loop's own frame, not counted along, so the backing cannot
+    /// drift from the steps and a render is the same however it is cut. Between its samples
+    /// it is read along a straight line. It has no echo and is not swept.
+    private mutating func mixBacking(left: UnsafeMutablePointer<Float>, right: UnsafeMutablePointer<Float>, count: Int) {
+        let total = backing.count
+        guard total > 1 else { return }
+        let wanted: Float = isPlaying && !backingMuted ? backingGain : 0
+        guard wanted > 0 || backingLevel > 0 else { return }
+        let step = Double(total) / Double(max(1, timing.loopFrames))
+        // Playing, each frame's place is worked out from its own number: counting along from the
+        // first frame of a render would round differently in renders cut differently.
+        let playing = isPlaying
+        let first = Double(frame)
+        var position = playing ? first * step : backingAt
+        var level = backingLevel
+        let slew = Self.backingSlew
+        // Moved out while it is read, as the scratch buffer is: nothing is copied or allocated.
+        var borrowed: [Float] = []
+        swap(&borrowed, &backing)
+        defer { swap(&borrowed, &backing) }
+        borrowed.withUnsafeBufferPointer { samples in
+            guard let source = samples.baseAddress else { return }
+            var index = 0
+            while index < count {
+                level += (wanted - level) * slew
+                var whole = Int(position)
+                let part = Float(position - Double(whole))
+                if whole >= total { whole %= total }
+                let next = whole + 1 == total ? 0 : whole + 1
+                let sample = (source[whole] + (source[next] - source[whole]) * part) * level
+                left[index] += sample
+                right[index] += sample
+                index += 1
+                position = playing ? (first + Double(index)) * step : position + step
+            }
+        }
+        // Faded right out: exact silence from here, and nothing more to do until it plays.
+        backingLevel = wanted == 0 && level < 0.0001 ? 0 : level
+        backingAt = position.truncatingRemainder(dividingBy: Double(total))
     }
 
     // MARK: Echo

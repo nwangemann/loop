@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode's engine, in LoopCore, can play a recorded loop under a pattern, one pass of the audio to one pass of the pattern at any tempo (`PlayEngine.setBacking`, `PlayRenderer.loadBacking`).
+
 - Play mode's transpose: a synth layer's settings have a Transpose stepper, up to an octave either way in semitones. It moves what the layer sounds, at once and while the loop plays; the notes written in the loop are untouched, so setting it back to 0 gives the part back. The pads are named for what is heard. Saved patterns are now format version 6; older ones open as they were.
 
 - Play mode's pads can be laid out in more scales: the seven modes (major, dorian, phrygian, lydian, mixolydian, minor, locrian) and the major and minor pentatonic, on any note. The key menu has a Scale row and the twelve tonics of the scale in use. A pentatonic has five notes, so eight pads reach past the octave. The scales and their spelling come from soundscape.

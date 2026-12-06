@@ -85,6 +85,18 @@ public final class PlayRenderer: Sendable {
         engine.withLock { $0.load(pattern) }
     }
 
+    /// Play a loop of audio under the pattern, or none for an empty array. Like `load`, a
+    /// render that falls during it is silent.
+    public func loadBacking(_ samples: [Float]) {
+        // The old loop is let go here, on this thread, not when the audio thread next renders.
+        var old: [Float] = []
+        engine.withLock { engine in
+            old = engine.takeBacking()
+            engine.setBacking(samples)
+        }
+        old.removeAll()
+    }
+
     /// The engine's position at its latest render.
     public func clock() -> PlayClock {
         latest.withLock { $0 }
