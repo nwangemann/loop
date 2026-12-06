@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Play mode has more sounds. The drums have three kits (Classic, Tight, Deep), chosen under "Kit" in the drum layer's settings; every kit keeps the pads in the same order, so a loop still makes sense on another kit. Synth layers have three more sounds (Sub, Organ, Strings), eight in all, and "Sound" is now a menu. All are parameter tables for the same two voices; saved patterns are unchanged.
+
 - Play mode's scenes: a loop holds two, A and B, changed with the button beside the ring. A scene is every layer's steps and motion; tempo, meter, length, key, the layers' sounds and the effects are the loop's and shared. B starts as a copy of A. The screen changes at once, and the pads, the step editor, the motion surface, Erase and "Read it in Listen" all work on the scene on screen; a loop that is going round changes on the first frame of its next pass, and a stopped one at once. Changing scene is not an edit, so undo does not step through it, but undoing an edit brings back the scene it was made in. Saved patterns are now format version 5; older ones open as they were, with one scene.
 
 - Play mode's echo and reverb. Each layer's settings have an Echo slider, its send to an echo timed in steps, so it stays in time at any tempo. "Effects" in the pattern menu sets the echo's time (2, 3 or 4 steps) and tail, and a reverb on the whole loop. Both are saved with the pattern, undo covers them, and a pattern sent to Listen is rendered with them. Saved patterns are now format version 4; older ones open as they were. Changing the meter no longer puts the key back to C major.

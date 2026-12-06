@@ -29,8 +29,9 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
 
     private func voice(_ patch: Int) -> SynthVoice { SynthVoice(patch: SynthPatch.all[patch]) }
 
+    /// A saved pattern keeps its patch by its place in the list, so the list only grows at its end.
     @Test func patchesAreNamedAndSane() {
-        #expect(SynthPatch.all.map(\.name) == ["Pluck", "Bass", "Lead", "Pad", "Keys"])
+        #expect(SynthPatch.all.map(\.name) == ["Pluck", "Bass", "Lead", "Pad", "Keys", "Sub", "Organ", "Strings"])
         for patch in SynthPatch.all {
             #expect(patch.level > 0 && patch.level <= 1)
             #expect(patch.sustain >= 0 && patch.sustain <= 1)
@@ -291,6 +292,21 @@ private func peakHertz(_ samples: [Float], from start: Int = 0) -> Double {
         engine.load(pad)
         let second = render(&engine, frames: 96_000).left
         var reference = playing(pad)
+        #expect(second == render(&reference, frames: 96_000).left)
+        #expect(first != second)
+    }
+
+    /// A new kit arrives with a load, like a patch, and the same pads then sound different.
+    @Test func loadingChangesTheKit() {
+        var classic = PlayPattern(tempo: 120)
+        classic.tracks[0].steps[0] = [Hit(note: 0), Hit(note: 1)]
+        var deep = classic
+        deep.tracks[0].patch = 2
+        var engine = playing(classic)
+        let first = render(&engine, frames: 96_000).left
+        engine.load(deep)
+        let second = render(&engine, frames: 96_000).left
+        var reference = playing(deep)
         #expect(second == render(&reference, frames: 96_000).left)
         #expect(first != second)
     }

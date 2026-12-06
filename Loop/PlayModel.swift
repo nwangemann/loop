@@ -366,7 +366,8 @@ final class PlayModel: AudioBreaksDelegate {
         apply(pattern.withEffects(effects), run: "effects \(name)")
     }
 
-    /// Another sound for a synth layer. The engine builds new voices, so notes ringing stop.
+    /// Another sound for a synth layer, or another kit for the drums. The engine builds new
+    /// voices, so notes ringing stop.
     func setPatch(_ patch: Int, layer: Int) {
         releaseHeld()
         apply(pattern.settingTrack(layer) { $0.patch = patch })

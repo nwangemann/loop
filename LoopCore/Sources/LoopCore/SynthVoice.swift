@@ -30,6 +30,7 @@ public struct SynthPatch: Sendable, Equatable {
     public var release = 0.2
     public var level = 0.35
 
+    /// New patches go at the end: a saved pattern keeps its patch by its place here.
     public static let all = [
         SynthPatch(
             name: "Pluck", wave: .saw, cutoff: 900, q: 1.2, filterOctaves: 3, filterDecay: 0.18, attack: 0.002,
@@ -46,6 +47,15 @@ public struct SynthPatch: Sendable, Equatable {
         SynthPatch(
             name: "Keys", wave: .triangle, extraWave: .sine, extraOctave: 1, extraLevel: 0.3, cutoff: 3000, q: 0.7,
             filterOctaves: 1, filterDecay: 0.4, attack: 0.002, decay: 0.6, sustain: 0.2, release: 0.3, level: 0.45),
+        SynthPatch(
+            name: "Sub", wave: .sine, extraWave: .triangle, extraOctave: 1, extraLevel: 0.15, cutoff: 900, q: 0.7,
+            attack: 0.004, decay: 0.3, sustain: 0.85, release: 0.12, level: 0.5),
+        SynthPatch(
+            name: "Organ", wave: .square, extraWave: .sine, extraOctave: 1, extraLevel: 0.5, cutoff: 2200, q: 0.7,
+            attack: 0.004, decay: 0.1, sustain: 1, release: 0.06, level: 0.3),
+        SynthPatch(
+            name: "Strings", wave: .saw, detuneCents: 18, cutoff: 2800, q: 0.6, filterOctaves: 0.3,
+            filterDecay: 0.8, attack: 0.15, decay: 0.4, sustain: 0.85, release: 0.5, level: 0.3),
     ]
 }
 

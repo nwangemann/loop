@@ -23,10 +23,12 @@ private func spectrum(_ samples: [Float], from start: Int, size: Int) -> (magnit
 }
 
 @Suite struct DrumVoiceTests {
-    static let pads = Array(0..<DrumKit.padCount)
+    static let kits = Array(DrumKit.all.indices)
+    /// Every pad of every kit.
+    static let pads = kits.flatMap { kit in (0..<DrumKit.padCount).map { (kit, $0) } }
 
-    private func voice(_ pad: Int) -> DrumVoice {
-        DrumVoice(patch: DrumKit.classic.pads[pad], pad: pad)
+    private func voice(_ pad: Int, kit: Int = 0) -> DrumVoice {
+        DrumVoice(patch: DrumKit.all[kit].pads[pad], pad: pad)
     }
 
     /// The longest of a patch's decays, in seconds.
@@ -34,31 +36,42 @@ private func spectrum(_ samples: [Float], from start: Int, size: Int) -> (magnit
         max(patch.toneLevel > 0 ? patch.toneDecay : 0, patch.noiseLevel > 0 ? patch.noiseDecay : 0)
     }
 
-    @Test func theKitHasEightNamedPads() {
-        #expect(DrumKit.classic.pads.count == DrumKit.padCount)
-        #expect(Set(DrumKit.classic.pads.map(\.name)).count == DrumKit.padCount)
-        for patch in DrumKit.classic.pads {
+    /// A saved pattern keeps its kit by its place in the list, so the list only grows at its end.
+    @Test func theKitsKeepTheirPlaces() {
+        #expect(DrumKit.all.map(\.name) == ["Classic", "Tight", "Deep"])
+    }
+
+    @Test(arguments: kits) func aKitHasEightNamedPads(kit: Int) {
+        let pads = DrumKit.all[kit].pads
+        #expect(pads.count == DrumKit.padCount)
+        #expect(Set(pads.map(\.name)).count == DrumKit.padCount)
+        for patch in pads {
             #expect(patch.partials.count <= DrumVoice.maxPartials)
             #expect(patch.level <= 1)
         }
     }
 
-    @Test(arguments: pads) func silentUntilHit(pad: Int) {
-        var voice = voice(pad)
+    /// The pads mean the same in every kit, so a loop survives a change of kit.
+    @Test(arguments: kits) func aKitKeepsThePadsOrder(kit: Int) {
+        #expect(DrumKit.all[kit].pads.prefix(7).map(\.name) == DrumKit.classic.pads.prefix(7).map(\.name))
+    }
+
+    @Test(arguments: pads) func silentUntilHit(kit: Int, pad: Int) {
+        var voice = voice(pad, kit: kit)
         #expect(render(&voice, frames: 1000).allSatisfy { $0 == 0 })
         #expect(!voice.isSounding)
     }
 
-    @Test(arguments: pads) func soundsFromItsFirstFrame(pad: Int) {
-        var voice = voice(pad)
+    @Test(arguments: pads) func soundsFromItsFirstFrame(kit: Int, pad: Int) {
+        var voice = voice(pad, kit: kit)
         voice.trigger(velocity: 127)
         #expect(render(&voice, frames: 64)[0] != 0)
     }
 
     /// An envelope reaches the floor (0.0005) after 7.6 of its decays; the voice then stops, and
     /// what it renders after that is exact silence.
-    @Test(arguments: pads) func diesAwayAndStops(pad: Int) {
-        var voice = voice(pad)
+    @Test(arguments: pads) func diesAwayAndStops(kit: Int, pad: Int) {
+        var voice = voice(pad, kit: kit)
         voice.trigger(velocity: 127)
         let settle = Int(8 * longestDecay(voice.patch) * PlayTiming.sampleRate) + 4800
         let out = render(&voice, frames: settle + 4800)
@@ -69,8 +82,8 @@ private func spectrum(_ samples: [Float], from start: Int, size: Int) -> (magnit
         #expect(out[late...].allSatisfy { abs($0) < 0.01 })
     }
 
-    @Test(arguments: pads) func staysInRange(pad: Int) {
-        var voice = voice(pad)
+    @Test(arguments: pads) func staysInRange(kit: Int, pad: Int) {
+        var voice = voice(pad, kit: kit)
         voice.trigger(velocity: 127)
         let out = render(&voice, frames: 48_000)
         #expect(out.allSatisfy { abs($0) <= 1 && $0.isFinite })
@@ -78,12 +91,12 @@ private func spectrum(_ samples: [Float], from start: Int, size: Int) -> (magnit
     }
 
     /// The same hit gives the same samples, whatever played before and whatever the block size.
-    @Test(arguments: pads) func aHitIsAlwaysTheSame(pad: Int) {
-        var first = voice(pad)
+    @Test(arguments: pads) func aHitIsAlwaysTheSame(kit: Int, pad: Int) {
+        var first = voice(pad, kit: kit)
         first.trigger(velocity: 100)
         let once = render(&first, frames: 9000, block: 512)
 
-        var second = voice(pad)
+        var second = voice(pad, kit: kit)
         second.trigger(velocity: 40)
         _ = render(&second, frames: 777, block: 64)
         second.trigger(velocity: 100)
@@ -114,15 +127,15 @@ private func spectrum(_ samples: [Float], from start: Int, size: Int) -> (magnit
         #expect(step <= usual)
     }
 
-    @Test func theHatsShareAChokeGroupAndNothingElseDoes() {
-        let groups = DrumKit.classic.pads.map(\.choke)
+    @Test(arguments: kits) func theHatsShareAChokeGroupAndNothingElseDoes(kit: Int) {
+        let groups = DrumKit.all[kit].pads.map(\.choke)
         #expect(groups[2] == groups[3] && groups[2] != 0)
         #expect(groups.enumerated().filter { $0.offset != 2 && $0.offset != 3 }.allSatisfy { $0.element == 0 })
     }
 
     /// After its pitch has fallen, the kick is a low thump.
-    @Test func theKickSettlesBelow100Hz() {
-        var kick = voice(0)
+    @Test(arguments: kits) func theKickSettlesBelow100Hz(kit: Int) {
+        var kick = voice(0, kit: kit)
         kick.trigger(velocity: 127)
         let (magnitudes, bin) = spectrum(render(&kick, frames: 16_384), from: 4800, size: 8192)
         let peak = magnitudes.indices.max { magnitudes[$0] < magnitudes[$1] }!
@@ -130,8 +143,8 @@ private func spectrum(_ samples: [Float], from start: Int, size: Int) -> (magnit
         #expect(Double(peak) * bin > 30)
     }
 
-    @Test func theClosedHatIsBright() {
-        var hat = voice(2)
+    @Test(arguments: kits) func theClosedHatIsBright(kit: Int) {
+        var hat = voice(2, kit: kit)
         hat.trigger(velocity: 127)
         let (magnitudes, bin) = spectrum(render(&hat, frames: 4096), from: 0, size: 2048)
         let peak = magnitudes.indices.max { magnitudes[$0] < magnitudes[$1] }!

@@ -319,7 +319,7 @@ final class PlayModeUITests: XCTestCase {
         // The switch itself, at the row's right end; the middle of the row is its label.
         mute.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertEqual(mute.value as? String, "1")
-        app.buttons["Pad"].firstMatch.tap()
+        pick("Pad", from: "layer-patch")
         element("play-prompt").tap()
         XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
 
@@ -336,6 +336,14 @@ final class PlayModeUITests: XCTestCase {
         XCTAssertEqual(mute.value as? String, "0")
         XCTAssertFalse(app.buttons["Keys"].exists)
         XCTAssertEqual(element("layer-0").value as? String, "selected, no hits")
+
+        // The drums have kits instead: the same pads, with other sounds, and the last differs.
+        XCTAssertEqual(pad(7).label, "Cowbell")
+        pick("Deep", from: "layer-kit")
+        element("play-prompt").tap()
+        XCTAssertTrue(mute.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(pad(7).label, "Clave")
+        XCTAssertEqual(element("layer-0").label, "Drums")
     }
 
     /// Four layers fill the loop: the add button goes.

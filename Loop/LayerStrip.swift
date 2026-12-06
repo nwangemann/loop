@@ -114,14 +114,19 @@ private struct LayerSettings: View {
                 )
                 .accessibilityLabel("Echo")
                 .accessibilityIdentifier("layer-echo")
-                if track.lens == .synth {
-                    Picker("Sound", selection: Binding(get: { track.patch }, set: { model.setPatch($0, layer: layer) })) {
-                        ForEach(SynthPatch.all.indices, id: \.self) { patch in
-                            Text(SynthPatch.all[patch].name).tag(patch)
+                // A menu, not a row of segments: there are more sounds than a row holds.
+                LabeledContent(track.lens == .synth ? "Sound" : "Kit") {
+                    Picker(
+                        track.lens == .synth ? "Sound" : "Kit",
+                        selection: Binding(get: { track.patch }, set: { model.setPatch($0, layer: layer) })
+                    ) {
+                        let names = track.lens == .synth ? SynthPatch.all.map(\.name) : DrumKit.all.map(\.name)
+                        ForEach(names.indices, id: \.self) { index in
+                            Text(names[index]).tag(index)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("layer-patch")
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier(track.lens == .synth ? "layer-patch" : "layer-kit")
                 }
                 HStack {
                     Button("Edit steps", systemImage: "square.grid.3x3", action: editSteps)
