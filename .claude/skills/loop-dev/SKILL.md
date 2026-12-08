@@ -5,6 +5,8 @@ description: How to build, test, run and verify the Loop iOS app. Use before run
 
 # Loop development
 
+Load the `ios-stack` skill first (a user-level skill, kept outside this repository). It covers the project layout, the hand-written project file, the simulator, and SwiftUI, XCUITest and Swift 6 gotchas. This file holds only what is particular to Loop.
+
 ## Check
 
 ```sh
@@ -30,10 +32,10 @@ Every test launches with `-mutePlayback 1` (set in `setUp`, so add arguments wit
 ## Rebuild the analysis script
 
 ```sh
-export PATH=~/.local/node/bin:$PATH && ./scripts/build-core.sh
+./scripts/build-core.sh
 ```
 
-Needs `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It writes `loopcore.js` and the parity fixtures in `LoopCore/Tests/LoopCoreTests/Fixtures/`, then run the check: if the parity tests fail, the Swift signal code no longer matches soundscape's.
+Needs Node 24+ on PATH, and `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It writes `loopcore.js` and the parity fixtures in `LoopCore/Tests/LoopCoreTests/Fixtures/`, then run the check: if the parity tests fail, the Swift signal code no longer matches soundscape's.
 
 ## Run in the simulator
 
@@ -50,23 +52,18 @@ Needs `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It write
 - JavaScriptCore has no JIT inside an app or a command-line tool (the same on the Mac host as on a phone), so anything looped per sample in the script is about 40 times slower than in Node. That is why the signal features are Swift. Keep per-sample work out of `loopcore.js`.
 - The mixer plays a mono loop at a fixed gain of about 0.707 (centre pan law); the gapless test accounts for it.
 - A closure handed to `installTap` runs on an audio thread. Written inline in a `@MainActor` method it inherits the main actor and traps at run time; build it in a `nonisolated static` function, as `LoopEngine.tap(into:)` does.
-- The project file is hand-written (`objectVersion = 77`), derived from Raindrop's. Sources under `Loop/` are synchronized automatically. Adding a target or a package means editing `project.pbxproj` by hand; keep the 24-character ids in the `A1…` series unique.
 - `Info.plist` must stay in `Config/`. The microphone usage text is the build setting `INFOPLIST_KEY_NSMicrophoneUsageDescription` in `project.pbxproj` (both configurations).
-- Never pass `booted` to `xcrun simctl`; use the device id.
 - `build-core.sh` bundles with rolldown, which does not type-check. Type-check `scripts/core-entry.ts` against soundscape before rebuilding: write it with `@SOUNDSCAPE@` replaced to a scratch file, then from soundscape `npx tsc --ignoreConfig --noEmit --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess --allowImportingTsExtensions --module nodenext --moduleResolution nodenext --target es2023 --skipLibCheck --types node <file>`.
 - `AVAudioFile.read(into:)` can stop short of the buffer's capacity (at a 4096-frame boundary): read in a loop until `framePosition == length`. And `close()` a file being written before reading it back.
 - A `ShareLink` over a custom `Transferable` with conditional `FileRepresentation`s did not hand the share sheet files; `ShareLink` over file URLs does. The sheet's header still reads "Plain Text" for two files; Save to Files shows "2 Items". Saved files land in the simulator under `data/Containers/Shared/AppGroup/*/File Provider Storage/`.
 - To check exported labels end to end: put the WAV and JSON in a folder with `{"pieces":[{"id":"loop","audio":"loop.wav","truth":"loop.json"}]}` as `index.json`, then from soundscape `npm run eval:loops -- --set <folder>`.
 - soundscape spells flats with a plain "b" ("Eb major", "Ab"), not "♭".
 - Do not make a view that holds a `Menu` depend on anything that changes while a loop plays (the sounding chord, the position). Rebuilding a menu while it is open drops the item being tapped: `testChoosingAnyKey` then fails every time, though a slow tap by hand may work. Per-chord state goes through `Playhead` and is read only by the views that draw it.
-- A SwiftUI `.alert` does not pass `accessibilityIdentifier` to its text field or buttons: find them through the alert (`app.alerts["Rename loop"].textFields.firstMatch`, `.buttons["Rename"]`).
 - To check a SwiftData schema change against real data: build the previous commit in a scratch `git worktree` with its own `-derivedDataPath`, install it, save a loop without `-inMemoryStore`, then install the new build over it and open Loops. `sqlite3` on the `.store` under the app's `Library/Application Support` shows the columns (`ZSAVEDLOOP`).
 - Media services resets cannot happen in the simulator. Debug builds post one on the Darwin notification `app.loop.Loop.resetMediaServices`: from a UI test `notify_post(...)` (`import notify`), from the shell `xcrun simctl spawn <id> notifyutil -p app.loop.Loop.resetMediaServices`. The log then says "Audio engine rebuilt after a media services reset". In Swift the notify functions need `import notify`, not `Darwin`. Interruptions work the same way: `app.loop.Loop.interruptionBegan`, then `app.loop.Loop.interruptionEnded` (no `.shouldResume`: the app pauses) or `app.loop.Loop.interruptionEndedResume`. They fake only the notification; the session is not really interrupted.
 - A custom `LabelStyle` (or other style) must not call a system style's `makeBody` directly: it reads the environment outside a view and SwiftUI logs "Accessing Environment<…>'s value outside of being installed on a View". Apply it instead: `Label(configuration).labelStyle(.iconOnly)`. `ui-test.sh` output shows these runtime issues as `warning:` lines in `build/ui-test.log`; there should be none.
-- To find where a SwiftUI runtime issue comes from: `xcrun simctl launch --wait-for-debugger <id> app.loop.Loop <args>`, then `lldb` with `process attach --pid <pid>`, `breakpoint set -n _os_log_impl -c '(unsigned char)$x2 == 17'` (fault type) and a `bt` command on it; drive the app to the point it fires. `_os_log_fault_impl` does not catch them.
 - The microphone path in the simulator: `testARefusedMicrophoneOffersSettings` launches with `-demoInput 0` after `resetAuthorizationStatus(for: .microphone)` and refuses the alert through Springboard. With the microphone allowed, the app may abort at start with CoreAudio's "Initialize: RPC timeout. Apparently deadlocked" while macOS asks whether Simulator may use the Mac's microphone; that is the host, not the app. `simctl privacy … grant microphone` ends a running app, as Settings does on a phone.
 - App logs: `xcrun simctl spawn <id> log stream --style compact --predicate 'subsystem == "app.loop.Loop"' --level debug`.
-- A screenshot misses anything that lasts a fraction of a second (a pad's glow, a ripple on the ring). Record the simulator instead (`xcrun simctl io <id> recordVideo --codec h264 --force out.mov`, stopped with `kill -INT`), tap while it records, and pull frames out with `AVAssetImageGenerator` in a short Swift script; there is no `ffmpeg` on this Mac. Pick the frames that differ most from the first one in the part of the screen that matters.
 - The only simulator runtime is iOS 27, so a path for older systems (the pads' face under iOS 26, `PadSurface`) is seen by building once with its `#available` check forced off and putting it straight back.
 - Colours: a layer's colour comes from `pattern.layerTints[index].color` (`LayerPalette.swift`), never `accentColor`, which is for the transport, Record and Erase. In a `Canvas`, read anything main-actor (`RingTaps.live()`) in `body` and capture the value.
 

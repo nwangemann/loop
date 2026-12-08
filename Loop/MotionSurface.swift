@@ -15,6 +15,7 @@ struct MotionSurface: View {
 
     var body: some View {
         let count = model.motionCount
+        let color = model.pattern.layerTints[model.selectedTrack].color
         GeometryReader { proxy in
             // The finger while one is down, else the recorded motion as the loop plays it, else
             // the patch as it is.
@@ -31,7 +32,7 @@ struct MotionSurface: View {
                     .padding(8)
                     .accessibilityHidden(true)
                 Circle()
-                    .fill(model.motionTouch != nil ? Color.accentColor : Color.accentColor.opacity(count > 0 ? 0.8 : 0.4))
+                    .fill(model.motionTouch != nil ? color : color.opacity(count > 0 ? 0.8 : 0.4))
                     .frame(width: Self.dot, height: Self.dot)
                     .position(Self.place(of: point, in: proxy.size))
             }
@@ -62,6 +63,7 @@ struct MotionSurface: View {
                 Button("Pads", systemImage: "square.grid.2x2") { model.showMotion(false) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .tint(color)
                     .padding(8)
                     .accessibilityIdentifier("motion-pads")
             }

@@ -13,7 +13,7 @@ Status: an early build. One loop at a time in each mode; loops and patterns can 
 
 <p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/analyze-dark.png"><img src="docs/images/analyze-light.png" alt="A four-bar loop of C, F, Fm, C playing: the ring of chords with the playhead on the last C, the key C major marked as a guess, 120 BPM, and the chord row with Roman numerals" width="300"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/create-dark.png"><img src="docs/images/create-light.png" alt="Create with a two-bar pattern at 96 BPM in 4/4: layers for drums, bass and keys, a ring with a dot for every hit the playhead in the first bar, and eight pads labelled C4 to C5 in C major" width="300"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/create-dark.png"><img src="docs/images/create-light.png" alt="Create with a one-bar pattern at 100 BPM in 4/4 playing: layers for drums, bass, keys and bell, each with its own colour; a ring with a dot for every hit in its layer's colour, the keys circle marked; and eight violet pads labelled C4 to C5 in C major, darker where the keys have hits" width="300"></picture>
 </p>
 
 Analyze and Create in the iOS Simulator, Analyze with the built-in demo input (`-demoProgression borrowed`); the screenshots follow your light or dark setting.

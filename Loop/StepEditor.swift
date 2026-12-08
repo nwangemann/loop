@@ -16,6 +16,7 @@ struct StepEditor: View {
         let shown = min(bar, pattern.bars - 1)
         let names = model.padNames
         let notes = model.padNotes
+        let color = pattern.layerTints[model.selectedTrack].color
         NavigationStack {
             VStack(spacing: 14) {
                 if pattern.bars > 1 { pager(shown, of: pattern.bars) }
@@ -34,6 +35,7 @@ struct StepEditor: View {
                                 let step = shown * stepsPerBar + column
                                 StepCell(
                                     name: names[pad], step: step, hit: model.stepHit(note: notes[pad], step: step),
+                                    color: color,
                                     startsBeat: column.isMultiple(of: pattern.meter.stepsPerBeat),
                                     toggle: { model.toggleStep(note: notes[pad], step: step) },
                                     setVelocity: { model.setStepVelocity($0, note: notes[pad], step: step) },
@@ -85,6 +87,8 @@ struct StepEditor: View {
                 }
             }
         }
+        // The editor is the layer's: its buttons take the layer's colour, as its chip does.
+        .tint(color)
         // A drag on a step must not pull the sheet down.
         .interactiveDismissDisabled()
     }
@@ -200,6 +204,8 @@ private struct StepCell: View {
     let name: String
     let step: Int
     let hit: Hit?
+    /// The layer's colour, which a step with a hit is lit in.
+    let color: Color
     /// The first step of a beat, drawn a little darker so the beats can be counted.
     let startsBeat: Bool
     let toggle: () -> Void
@@ -310,6 +316,6 @@ private struct StepCell: View {
 
     private var fill: Color {
         guard let hit else { return Color.primary.opacity(startsBeat ? 0.16 : 0.08) }
-        return Color.accentColor.opacity(0.3 + 0.7 * Double(hit.velocity) / 127)
+        return color.opacity(0.3 + 0.7 * Double(hit.velocity) / 127)
     }
 }
