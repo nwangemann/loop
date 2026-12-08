@@ -5,7 +5,7 @@ description: How to build, test, run and verify the Loop iOS app. Use before run
 
 # Loop development
 
-Load the `ios-stack` skill first (user-level, `~/.claude/skills/ios-stack/SKILL.md`; it is not part of this repository). It covers the project layout, the hand-written project file, the simulator, and SwiftUI, XCUITest and Swift 6 gotchas. This file holds only what is particular to Loop.
+Load the `ios-stack` skill first (a user-level skill, kept outside this repository). It covers the project layout, the hand-written project file, the simulator, and SwiftUI, XCUITest and Swift 6 gotchas. This file holds only what is particular to Loop.
 
 ## Check
 
@@ -32,10 +32,10 @@ Every test launches with `-mutePlayback 1` (set in `setUp`, so add arguments wit
 ## Rebuild the analysis script
 
 ```sh
-export PATH=~/.local/node/bin:$PATH && ./scripts/build-core.sh
+./scripts/build-core.sh
 ```
 
-Needs `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It writes `loopcore.js` and the parity fixtures in `LoopCore/Tests/LoopCoreTests/Fixtures/`, then run the check: if the parity tests fail, the Swift signal code no longer matches soundscape's.
+Needs Node 24+ on PATH, and `../soundscape` (or `SOUNDSCAPE=<path>`) with its `node_modules`. It writes `loopcore.js` and the parity fixtures in `LoopCore/Tests/LoopCoreTests/Fixtures/`, then run the check: if the parity tests fail, the Swift signal code no longer matches soundscape's.
 
 ## Run in the simulator
 
