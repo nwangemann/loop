@@ -2,11 +2,11 @@
 
 # Session routine
 
-1. If `dev/handoff.md` exists, read it first and check it against `git log` and `git status`.
-2. Read `dev/plan.md`: the **Next** line says which step to do. Do steps in order.
-3. Do one step. Run `./scripts/check.sh`. For anything visible, run only the UI tests the step adds or touches (`./scripts/ui-test.sh <id> testName ...`), then build, launch and drive the app in the iOS Simulator and confirm it yourself.
-4. Update the matching doc in the same change. Commit with a Conventional Commits message.
-5. Tick the step in `dev/plan.md`, move the **Next** line, and carry on with the next step.
+The routine and the plan layout are the workspace's (`../CLAUDE.md`, loaded automatically in a session here; it is not part of this repository). Only what is particular to this project is listed.
+
+- Check command: `./scripts/check.sh`. Dev skill: `loop-dev`.
+- Plan: `dev/plan.md`.
+- For anything visible, run only the UI tests the step adds or touches (`./scripts/ui-test.sh <id> testName ...`), then build, launch and drive the app in the iOS Simulator and confirm it yourself.
 
 # How much to test, and when
 
