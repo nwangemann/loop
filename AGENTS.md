@@ -21,6 +21,7 @@ Native iOS app: a loop-based sandbox for exploring music theory, with two modes 
 - Create mode ships no audio files (ADR 0005). A change to what `PlayPattern` saves needs a default for older JSON or a new `version` (ADR 0006).
 - Every view the simulator needs to find gets an `accessibilityIdentifier`.
 - Audio leaves the device only when the person shares it. No network calls.
+- `README.md` is the front page, for visitors and users only: what the project is, what it does, how to use and run it, data credits, known limits in a user's words, docs links, licence. Checks, tests, CI, release steps, upkeep scripts, debug flags, repository layout, and anything about agents, plans or how something was verified go in `docs/development.md`, never in the README.
 - Conventional Commits. Process notes (plans, handoffs, reviews) live in `dev/`, which is git-ignored. Committed files never link into it.
 
 See `.claude/skills/loop-dev/SKILL.md` for how to build, run and verify.

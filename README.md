@@ -9,14 +9,14 @@ A loop-based sandbox for exploring music theory on a phone. Everything in it is 
 
 The switch at the top of the screen chooses the mode, and each works on the other's loops: a pattern made in Create can be read in Analyze, and a loop recorded in Analyze can play under a pattern in Create, which takes its tempo and key. The music theory in both comes from [soundscape](https://github.com/nwangemann/soundscape), which does the same analysis for whole audio files in the browser.
 
-Status: an early build. One loop at a time in each mode; loops and patterns can be saved. Analyze is measured on labelled recordings (see [what to expect](#what-to-expect-from-the-analysis)), not yet on a real phone in a real room. Create has been checked in the simulator and by tests, not yet by ear on a phone. Follows the system's light or dark appearance and text size.
+Status: an early build. One loop at a time in each mode; loops and patterns can be saved. Analyze is measured on labelled recordings (see [what to expect](#what-to-expect-from-the-analysis)), not yet on a real phone in a real room. Create has not yet been judged by ear on a phone. Follows the system's light or dark appearance and text size.
 
 <p>
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/analyze-dark.png"><img src="docs/images/analyze-light.png" alt="A four-bar loop of C, F, Fm, C playing: the ring of chords with the playhead on the last C, the key C major marked as a guess, 120 BPM, and the chord row with Roman numerals" width="300"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/create-dark.png"><img src="docs/images/create-light.png" alt="Create with a one-bar pattern at 100 BPM in 4/4 playing: layers for drums, bass, keys and bell, each with its own colour; a ring with a dot for every hit in its layer's colour, the keys circle marked; and eight violet pads labelled C4 to C5 in C major, darker where the keys have hits" width="300"></picture>
 </p>
 
-Analyze and Create in the iOS Simulator, Analyze with the built-in demo input (`-demoProgression borrowed`); the screenshots follow your light or dark setting.
+Analyze and Create in the iOS Simulator, Analyze with the built-in demo input; the screenshots follow your light or dark setting.
 
 Nothing is uploaded, and there are no network calls. A loop leaves the phone only when you share it ([ADR 0004](docs/adr/0004-sharing-a-loop.md)).
 
@@ -50,7 +50,7 @@ When the app hears a chord wrong, tap it and set the right one: a root and a cho
 
 While a loop plays, "Save" keeps it: the audio, the tempo reading and your corrections. "Loops" lists what you saved, newest first, with key, tempo and chords; tap one to play it and read it again as you left it, swipe left to delete it, swipe right or long-press to rename it (an empty name goes back to the key). Later corrections to a saved loop are kept too. Loops stay on the phone ([ADR 0003](docs/adr/0003-saved-loops.md)).
 
-The share button (on the playing loop once saved, and on each row of the list) opens the system's share sheet with two files named after the loop, such as "C major 120 BPM 2026-12-04": the loop as a WAV, and its labels as JSON in soundscape's ground-truth format (key, tempo, bars, chords with numerals, with your corrections). A loop you have checked is then a labelled recording that soundscape's loop evaluation can score; list the pair in a set's `index.json`.
+The share button (on the playing loop once saved, and on each row of the list) opens the system's share sheet with two files named after the loop, such as "C major 120 BPM 2026-12-04": the loop as a WAV, and its labels as JSON in soundscape's ground-truth format (key, tempo, bars, chords with numerals, with your corrections).
 
 ### Teaching cards
 
@@ -82,25 +82,15 @@ Tap a pad to start a loop and keep tapping to add to it. Create needs no microph
 
 ## Build and run
 
-Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.xcodeproj` and run the `Loop` scheme, or:
+Built with Xcode 27 (the project format opens in Xcode 16 or later). Open `Loop.xcodeproj` and run the `Loop` scheme.
 
-```sh
-./scripts/check.sh     # core tests on the Mac, then a simulator build of the app and UI tests
-./scripts/ui-test.sh   # every UI test in the iOS Simulator, with the demo input (about 14 minutes)
-```
-
-To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression. Add `-demoBars 4` to make every loop exactly four bars, and `-demoProgression borrowed` to play C, F, Fm, C, which has a chord with a teaching card. `-inMemoryStore 1` starts with no saved loops or patterns and keeps none. `-mutePlayback 1` plays the loop silently (the UI tests pass it). `-mode create` or `-mode analyze` opens the app in that mode, whichever it was last in.
-
-On every push to `main` and every pull request, GitHub Actions runs the LoopCore tests on a hosted Mac (required) and builds the app and its UI tests for the simulator (informative: hosted runners can lag behind the iOS SDK the app needs). The UI tests run only locally.
-
-`ui-test.sh` runs on the simulator named "iPhone 17"; pass a simulator's id to use another (`./scripts/ui-test.sh <id>`), or set `LOOP_SIMULATOR_NAME`. After the id, name what to run to run less: `create` or `analyze` for one mode's tests, or one or more test names.
-
-The analysis script is checked in. To rebuild it from a soundscape checkout beside this one, run `./scripts/build-core.sh` (needs Node 24).
+To try it without a microphone, launch with `-demoInput 1`: the app records from a built-in progression.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
 - [Decisions](docs/adr/)
+- [Development: checks, tests and launch arguments](docs/development.md)
 - [How it was built](docs/ai-workflow.md)
 
 ## License
